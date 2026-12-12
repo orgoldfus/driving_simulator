@@ -1,0 +1,52 @@
+:root {
+  --font-body: "Helvetica Neue", Arial, sans-serif;
+  --page: #171a18;
+  --surface: #212522;
+  --line: #3b433e;
+  --edge: #727d74;
+  --text: #f5f4ed;
+  --muted: #bac3bb;
+  --accent: #d9ee91;
+  --accent-ink: #232b15;
+  --accent-hover: #e8f8b7;
+  --selected: #303b27;
+  --hover: #2a302c;
+  --well: #131714;
+  --warning: #ffcc92;
+  --shade: #101511ca;
+  --caption: #101511eb;
+  --signal: #263322fa;
+  --caution: #352513fa;
+  --container: 1160px;
+  --radius: 10px;
+  --text-sm: .875rem;
+  --text-md: 1rem;
+  --text-lg: 1.2rem;
+}
+
+:root {
+  --road-bg: #1c211d;
+  --hud-line: #596152;
+  --hud-bg: #1c221ef2;
+  --weather-line: #4a5447;
+  --weather-text: #dae2d1;
+  --hud-hover: #3e493b;
+  --destination-bg: #1c221e;
+  --gear-bg: #353e31;
+  --limit-label: #e1e6db;
+  --sign-ring: #c13126;
+  --sign-paper: #fffdf5;
+  --sign-text: #221c18;
+  --signal-off: #778279;
+  --signal-dim: #9cb38b;
+  --signal-lit: #a5f480;
+  --signal-glow: #66bf52;
+  --map-bg: #18221ef2;
+  --map-shadow: #0003;
+  --replay-edge: #53604f;
+  --replay-shade: #101511e0;
+  --replay-road: #181f1b;
+  --replay-car: #55cdff;
+  --replay-person: #ffbb5a;
+  --replay-line: #435047;
+}

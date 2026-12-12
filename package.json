@@ -1,0 +1,26 @@
+{
+  "name": "driving-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:browser": "node tools/check-browser.mjs",
+    "bench": "node tools/check-browser.mjs --bench",
+    "test:practice": "node tools/check-practice.mjs"
+  },
+  "dependencies": {
+    "jolt-physics": "1.1.2",
+    "three": "0.182.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.182.0",
+    "playwright-core": "1.57.0",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

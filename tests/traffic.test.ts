@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { NEIGHBORHOOD } from '../src/content/neighborhood';
+import { circleContact, dot, forward, minus, offset, rectangleContact } from '../src/sim/geometry';
+import { TrafficSystem } from '../src/sim/traffic';
+import type { PedestrianSnapshot, PlayerSnapshot, Weather } from '../src/sim/types';
+import { VEHICLE_LENGTH, VEHICLE_WIDTH } from '../src/sim/vehicle';
+
+const distantLearner: PlayerSnapshot = {
+  id: 'learner', x: 300, z: 300, heading: 0, color: '#999999',
+  speed: 0, signedSpeed: 0, brake: 1, throttle: 0, steer: 0,
+  gear: 1, rpm: 900, pitch: 0, roll: 0, wiper: false,
+};
+const crossingTraffic = [
+  { crossing: 'old-town-crossing', car: 'old-town-van' },
+  { crossing: 'community-crossing', car: 'community-crossover' },
+  { crossing: 'promenade-crossing', car: 'promenade-ev' },
+];
+
+test('neighborhood traffic brakes before pedestrians reach the curb and resumes after they cross', () => {
+  const traffic = new TrafficSystem({ mode: 'free', transmission: 'automatic', seed: 1001 });
+  const yielded = new Set<string>();
+  const cleared = new Set<string>();
+  for (let tick = 1; tick <= 60 * 16; tick++) {
+    traffic.step(tick, distantLearner, 'rain');
+    for (const { crossing, car } of crossingTraffic) {
+      const pedestrian = traffic.pedestrians.find(actor => actor.id.startsWith(crossing))!;
+      const driver = traffic.vehicles.find(actor => actor.id === car)!;
+      if (pedestrian.state === 'approachingCurb' && driver.brake) yielded.add(car);
+      if (yielded.has(car) && pedestrian.state === 'walkingAlong' && driver.speed > 2) cleared.add(car);
+      assert(!circleContact({ ...driver, width: VEHICLE_WIDTH, length: VEHICLE_LENGTH }, pedestrian, .26));
+    }
+  }
+  assert.equal(yielded.size, crossingTraffic.length);
+  assert.equal(cleared.size, crossingTraffic.length);
+});
+
+test('a car recovering from a blocked turn waits for a pedestrian behind it', () => {
+  class TrafficWithPedestrian extends TrafficSystem {
+    pedestrian?: PedestrianSnapshot;
+
+    override get pedestrians() {
+      const pedestrians = super.pedestrians;
+      return this.pedestrian ? [...pedestrians, this.pedestrian] : pedestrians;
+    }
+  }
+  const spec = { mode: 'free', transmission: 'automatic', seed: 4 } as const;
+  const unimpeded = new TrafficSystem(spec);
+  const yielding = new TrafficWithPedestrian(spec);
+  const findVan = (traffic: TrafficSystem) => traffic.vehicles.find(car => car.id === 'gardens-delivery-van')!;
+  let checked = false;
+  for (let tick = 1; tick < 60 * 45; tick++) {
+    const before = findVan(unimpeded);
+    unimpeded.step(tick, distantLearner, 'rain');
+    const after = findVan(unimpeded);
+    if (dot(minus(after, before), forward(before.heading)) >= 0) {
+      yielding.step(tick, distantLearner, 'rain');
+      continue;
+    }
+
+    const pedestrian = {
+      ...offset(before, before.heading, -(VEHICLE_LENGTH / 2 + .267)),
+      id: 'behind-van', heading: 0, speed: 0, state: 'clear', color: '#766453',
+    } as const;
+    const footprint = { width: VEHICLE_WIDTH, length: VEHICLE_LENGTH };
+    assert(!circleContact({ ...before, ...footprint }, pedestrian, .26));
+    assert(circleContact({ ...after, ...footprint }, pedestrian, .26));
+    yielding.pedestrian = pedestrian;
+    yielding.step(tick, distantLearner, 'rain');
+    const stopped = findVan(yielding);
+    assert.deepEqual([stopped.x, stopped.z], [before.x, before.z]);
+    yielding.pedestrian = undefined;
+    yielding.step(tick + 1, distantLearner, 'rain');
+    assert(dot(minus(findVan(yielding), stopped), forward(stopped.heading)) < 0);
+    checked = true;
+    break;
+  }
+  assert(checked, 'the seeded traffic should back out of the conflict');
+});
+
+test('traffic clears roundabout merges and opposing turns in a sustained free drive', () => {
+  const scenarios = [
+    { seed: 537, weather: 'dry' },
+    { seed: 1001, weather: 'rain' },
+    { seed: 1001, weather: 'dry' },
+  ] as const;
+  for (const { seed, weather } of scenarios) checkTraffic(seed, weather);
+});
+
+function checkTraffic(seed: number, weather: Weather) {
+  const traffic = new TrafficSystem({ mode: 'free', transmission: 'automatic', seed });
+  const stopped = new Map<string, number>();
+  for (let tick = 1; tick <= 60 * 160; tick++) {
+    traffic.step(tick, distantLearner, weather);
+    const cars = traffic.vehicles.map(car => ({ ...car, width: VEHICLE_WIDTH, length: VEHICLE_LENGTH }));
+    const pedestrians = traffic.pedestrians;
+    for (const [index, car] of cars.entries()) {
+      const stoppedTicks = car.speed < .1 ? (stopped.get(car.id) ?? 0) + 1 : 0;
+      stopped.set(car.id, stoppedTicks);
+      assert(stoppedTicks < 60 * 40, `${car.id} failed to clear a queue`);
+      for (const other of cars.slice(index + 1)) {
+        assert(!rectangleContact(car, other), `Contact between ${car.id} and ${other.id} at tick ${tick}`);
+      }
+      for (const pedestrian of pedestrians) {
+        assert(!circleContact(car, pedestrian, .26), `Contact between ${car.id} and ${pedestrian.id} at tick ${tick}`);
+      }
+    }
+  }
+}
+
+test('southbound school traffic slows for the hump then accelerates after clearing it', () => {
+  const traffic = new TrafficSystem({ mode: 'free', transmission: 'automatic', seed: 19 });
+  const approach: number[] = [];
+  const crossing: number[] = [];
+  const departure: number[] = [];
+  for (let tick = 1; tick <= 60 * 20; tick++) {
+    traffic.step(tick, distantLearner, 'dry');
+    const car = traffic.vehicles.find(actor => actor.id === 'school-priority-a')!;
+    if (car.z > 30 && car.z < 38) approach.push(car.speed);
+    if (Math.abs(car.z - 62) < 1.85) crossing.push(car.speed);
+    if (car.z > 78 && car.z < 90) departure.push(car.speed);
+  }
+  assert(approach.length && crossing.length && departure.length);
+  assert(Math.max(...crossing) < 5);
+  assert(Math.min(...approach, ...departure) > 7);
+});
+
+test('free-drive cars leave the roundabout and form a queue at the market red light', () => {
+  const traffic = new TrafficSystem({ mode: 'free', transmission: 'automatic', seed: 19 });
+  const exited = new Set<string>();
+  let queued = false;
+  for (let tick = 1; tick <= 60 * 15; tick++) {
+    traffic.step(tick, distantLearner, 'dry');
+    const cars = traffic.vehicles;
+    for (const car of cars) {
+      if (car.id.startsWith('circulator-') && Math.hypot(car.x, car.z) > 22) exited.add(car.id);
+    }
+    const lead = cars.find(car => car.id === 'market-north-a')!;
+    const following = cars.find(car => car.id === 'market-commuter')!;
+    if (lead.speed < .15 && following.speed < .15 && lead.z < -8.8 && following.z < lead.z - VEHICLE_LENGTH) queued = true;
+  }
+  assert.equal(exited.size, 2);
+  assert(queued);
+});
+
+test('traffic makes space for a signalled pull-out and reacts to an unsignalled cut-in', () => {
+  function followingSpeed(heading: number, signal?: 'left' | 'right') {
+    const traffic = new TrafficSystem({ mode: 'roundabout', transmission: 'automatic', seed: 13 });
+    const player = { ...distantLearner, x: 4.6, z: 48, heading, speed: 3, signedSpeed: 3, throttle: .3, brake: 0 };
+    for (let tick = 1; tick <= 30; tick++) {
+      traffic.step(tick, player, 'dry', signal);
+      Object.assign(player, offset(player, heading, player.speed / 60));
+    }
+    return traffic.vehicles.find(car => car.id === 'following-saloon')!.speed;
+  }
+  const passing = followingSpeed(0);
+  assert.equal(followingSpeed(0, 'right'), passing);
+  assert(followingSpeed(0, 'left') < passing - 1);
+  assert(followingSpeed(-.32) < passing - 1);
+});
+
+test('walkers wait for a reversing learner and take a sustained gap after the learner stops', () => {
+  const traffic = new TrafficSystem({ mode: 'free', transmission: 'automatic', seed: 13 });
+  const player = { ...distantLearner, x: 1.8, z: 141, speed: 2, signedSpeed: -2, brake: 0 };
+  const walker = () => traffic.pedestrians.find(person => person.id.startsWith('park-crossing'))!;
+  let tick = 0;
+  while (walker().state === 'approachingCurb' && tick < 900) traffic.step(++tick, player, 'dry');
+  for (let i = 0; i < 45; i++) {
+    player.z += 2 / 60;
+    traffic.step(++tick, player, 'dry');
+  }
+  assert.equal(walker().state, 'waitingToCross');
+  Object.assign(player, { speed: 0, signedSpeed: 0, brake: 1 });
+  for (let i = 0; i < 15; i++) traffic.step(++tick, player, 'dry');
+  assert.equal(walker().state, 'waitingToCross');
+  for (let i = 0; i < 10; i++) traffic.step(++tick, player, 'dry');
+  assert.equal(walker().state, 'crossing');
+});
+
+test('every marked crossing sees a pedestrian in regular traffic', () => {
+  const traffic = new TrafficSystem({ mode: 'free', transmission: 'automatic', seed: 19 });
+  const remaining = new Set(NEIGHBORHOOD.crossings.map(c => c.id));
+  for (let tick = 1; tick <= 60 * 30 && remaining.size; tick++) {
+    traffic.step(tick, distantLearner, 'dry');
+    for (const person of traffic.pedestrians) {
+      if (person.state !== 'crossing') continue;
+      for (const crossing of NEIGHBORHOOD.crossings) {
+        if (Math.hypot(person.x - crossing.x, person.z - crossing.z) < .5) remaining.delete(crossing.id);
+      }
+    }
+  }
+  assert.deepEqual([...remaining], []);
+});
+
+test('drivers signal in advance and steer toward their indicated turn', () => {
+  const traffic = new TrafficSystem({ mode: 'free', transmission: 'automatic', seed: 7 });
+  const approaches = new Map<string, string>();
+  const seen = new Set<string>();
+  for (let tick = 1; tick < 900 && seen.size < 2; tick++) {
+    traffic.step(tick, distantLearner, 'dry');
+    for (const car of traffic.vehicles) {
+      if (!car.indicator) {
+        approaches.delete(car.id);
+        continue;
+      }
+      const angle = car.wheelAngle ?? 0;
+      if (Math.abs(angle) < .01) approaches.set(car.id, car.indicator);
+      if (Math.abs(angle) > .18 && approaches.get(car.id) === car.indicator) {
+        assert.equal(angle > 0 ? 'right' : 'left', car.indicator);
+        seen.add(car.indicator);
+      }
+    }
+  }
+  assert.deepEqual(seen, new Set(['left','right']));
+});

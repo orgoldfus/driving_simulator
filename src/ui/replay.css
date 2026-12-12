@@ -1,0 +1,31 @@
+.replay {
+  width: min(790px, calc(100% - 24px));
+  max-height: calc(100svh - 24px);
+  padding: 16px;
+  border: 1px solid var(--replay-edge);
+  border-radius: 13px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.replay::backdrop { background: var(--replay-shade); }
+.replay :is(header, footer, .replay-legend, .replay-data, .replay-transport) { display: flex; align-items: center; gap: 12px; }
+.replay header, .replay-data { justify-content: space-between; }
+.replay header { margin-block-end: 16px; }
+.replay header small { color: var(--accent); font-size: 13px; }
+.replay h2 { margin: 4px 0 0; font-size: clamp(16px, 2vw, 21px); letter-spacing: -.02em; }
+.replay canvas { display: block; width: 100%; max-height: 49svh; object-fit: contain; background: var(--replay-road); border-radius: 7px; }
+.replay-legend, .replay-data, .replay footer { flex-wrap: wrap; }
+.replay-legend { margin: 8px 0 16px; font-size: 12px; color: var(--muted); }
+.replay-legend span::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--replay-car); margin-inline-end: 6px; }
+.replay-legend span + span::before { border-radius: 50%; background: var(--replay-person); }
+.replay-data { color: var(--muted); }
+.replay-data strong { min-width: 72px; font-size: 15px; color: var(--text); }
+.replay-data bdi { display: inline-block; min-width: 32px; color: var(--text); }
+.replay-transport { margin-block: 12px; }
+.replay-track { flex: 1; min-width: 30px; position: relative; }
+.replay-track input { display: block; width: 100%; margin: 0; height: 32px; accent-color: var(--accent); cursor: pointer; }
+.replay-track i { position: absolute; top: 2px; width: 2px; height: 28px; background: var(--replay-person); pointer-events: none; }
+.replay footer { justify-content: flex-end; border-block-start: 1px solid var(--replay-line); padding-block-start: 16px; }
+.replay button:disabled { color: var(--muted); cursor: not-allowed; background: var(--well); border-color: var(--line); }

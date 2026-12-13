@@ -30,7 +30,7 @@ export function createMinimap(canvas: HTMLCanvasElement) {
       line([{x:-6,z:-8},{x:5,z:0},{x:-6,z:8}], '#ffe4a7', 5)
       ctx.restore()
     }
-    line(road.points, road.oneWay ? '#ffe4a7' : road.limit === 30 ? '#829083' : '#bac5b6', road.width + 1)
+    line(road.points, road.oneWay ? '#ffe4a7' : road.limit === 30 ? '#758798' : '#b8c7d5', road.width + 1)
   }
   ctx.fillStyle = '#f5f8e9'
   ctx.font = 'bold 44px sans-serif'
@@ -51,12 +51,12 @@ export function createMinimap(canvas: HTMLCanvasElement) {
     center()
     if (navigation) {
       const goal = navigation.route.at(-1)!
-      line(navigation.route, '#d9ee91', 16)
+      line(navigation.route, '#ffcf53', 16)
       ctx.beginPath()
       ctx.arc(goal.x, goal.z, 20, 0, Math.PI * 2)
       ctx.fillStyle = '#ffab62'
       ctx.fill()
-      ctx.strokeStyle = '#222e22'
+      ctx.strokeStyle = '#101e2d'
       ctx.lineWidth = 5
       ctx.stroke()
     }
@@ -70,7 +70,7 @@ export function createMinimap(canvas: HTMLCanvasElement) {
     ctx.lineTo(0, 10)
     ctx.lineTo(-17, 17)
     ctx.closePath()
-    ctx.strokeStyle = '#17231c'
+    ctx.strokeStyle = '#101e2d'
     ctx.lineWidth = 11
     ctx.stroke()
     ctx.fillStyle = '#45c6ff'

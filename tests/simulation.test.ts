@@ -510,3 +510,17 @@ test('district starts keep the selected origin, destination and traffic on retry
     }
   }
 });
+
+test('perimeter speed limits match the signs and retain slow campus and village blocks', () => {
+  for (const [id, limit] of Object.entries({
+    'grove-rise': 50, 'campus-walk': 30, 'skyline-north': 60, 'skyline-plaza': 50,
+    'lagoon-view': 50, 'village-square': 30, 'orchard-north': 50,
+  })) {
+    const [a, b] = NEIGHBORHOOD.roads.find(road => road.id === id)!.points;
+    const pose = { id: 'player', x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, heading: Math.atan2(b.x - a.x, a.z - b.z) };
+    assert.equal(matchRoad(pose).road.limit, limit, id);
+    const signs = STREET_FIXTURES.filter(f => f.kind === 'speed' && f.id.startsWith(id + '-'));
+    assert(signs.length > 0, id);
+    for (const sign of signs) assert(sign.kind === 'speed' && sign.limit === limit, id);
+  }
+});

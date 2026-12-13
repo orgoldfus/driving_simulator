@@ -1,4 +1,4 @@
-:root { color-scheme: dark; font-family: var(--font-body); color: var(--text); background: var(--page); scrollbar-color: var(--edge) var(--page); font-synthesis: none; }
+:root { color-scheme: light; font-family: var(--font-body); color: var(--text); background: var(--page); scrollbar-color: var(--edge) var(--page); font-synthesis: none; font-weight: 500; accent-color: var(--accent); }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { overflow-x: clip; }
 body { margin: 0; }

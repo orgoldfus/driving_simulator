@@ -50,7 +50,7 @@ test('taking over before the junction retains the encounter and scores only the 
       recording.record(input,snapshot,0,0)
       if (attempt.update(snapshot,events,0).outcome) break
     }
-    assert.deepEqual(attempt.findings.map(f=>f.kind),['speeding','noRight'])
+    assert.deepEqual(attempt.findings.map(f=>f.kind),['speeding','noRight','noSlowdown'])
     const retry = new Attempt(spec)
     const branch = await recording.restore(sim,200,retry.warm)
     retry.branch(200)

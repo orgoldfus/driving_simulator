@@ -176,7 +176,7 @@ try {
           if (mode === 'free') {
             await page.locator('.drive-screen select[name="destination"]').selectOption('school');
             await page.locator('.navigation').waitFor();
-            assert(await mapHasColor([217, 238, 145]), 'missing route');
+            assert(await mapHasColor([255, 207, 83]), 'missing route');
             assert(await mapHasColor([255, 171, 98]), 'missing destination');
           }
           if (locale === 'en' && transmission === 'automatic') await capture(mode);

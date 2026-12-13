@@ -3,7 +3,7 @@
   max-height: calc(100svh - 24px);
   padding: 16px;
   border: 1px solid var(--replay-edge);
-  border-radius: 13px;
+  border-radius: 8px;
   color: var(--text);
   background: var(--surface);
   font-size: 13px;

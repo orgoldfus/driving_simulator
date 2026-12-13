@@ -1,4 +1,5 @@
 const paths = {
+  check: '<path d="m4 12 5 5L20 6" stroke-width="2.5"/>',
   lane: '<path d="M3 21 6 3m15 18L18 3M12 3v3m0 12v3M8 18v-4l8-5m-4-1 4 1-1 4"/>',
   crossing: '<path d="M2 6h20M2 18h20M4 9v6m4-6v6m4-6v6m4-6v6m4-6v6"/>',
   distance: '<path d="M4 3h16M4 21h16M12 6v12m-3-9 3-3 3 3m-6 6 3 3 3-3"/>',

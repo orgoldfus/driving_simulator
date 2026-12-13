@@ -207,3 +207,31 @@ test('unsigned junctions beyond the school report a violation only for interfere
     assert.deepEqual(issues, conflict ? ['failedYield/junction--390-75'] : []);
   }
 });
+
+test('empty crossings measure slowdown in both directions once per approach', () => {
+  for (const direction of [1, -1]) {
+    for (const [initial, entry, pass] of [[36, 36, false], [36, 30, true], [20, 20, true], [20, 32, false]] as const) {
+      const d = drive();
+      for (let i = 25; i >= -2; i--) {
+        d.at(direction * 1.8, 148 + direction * i, direction === 1 ? 0 : Math.PI,
+          { speed: (i > 10 ? initial : entry) / 3.6 });
+      }
+      assert.deepEqual(d.kinds(), pass ? [] : ['noSlowdown']);
+      assert.deepEqual(d.results().crossing, [pass]);
+    }
+  }
+});
+
+test('starting just before an empty crossing gives no slowdown verdict', () => {
+  const d = drive();
+  for (let z = 30; z >= 22; z--) d.at(1.8, z, 0, { speed: 10 });
+  assert.deepEqual(d.kinds(), []);
+  assert.equal(d.results().crossing, undefined);
+});
+
+test('stopping on approach counts even when accelerating again before entry', () => {
+  const d = drive();
+  for (let z = 174; z >= 148; z--) d.at(1.8, z, 0, { speed: z === 163 ? 0 : 9 });
+  assert.deepEqual(d.kinds(), []);
+  assert.deepEqual(d.results().crossing, [true]);
+});

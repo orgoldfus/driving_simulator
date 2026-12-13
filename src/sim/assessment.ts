@@ -27,6 +27,7 @@ export const labels = {
   failedYield: { en: 'Failed to yield to cross traffic', he: 'אי מתן זכות קדימה לתנועה החוצה' },
   circleYield: { en: 'Failed to yield to circulating traffic', he: 'אי מתן זכות קדימה לרכב במעגל' },
   pedestrianYield: { en: 'Failed to yield to a pedestrian', he: 'אי מתן זכות קדימה להולך רגל' },
+  noSlowdown: { en: 'Did not slow down before the crossing', he: 'לא זוהתה האטה לפני מעבר החצייה' },
   crossingSpeed: { en: 'Little stopping room at an occupied crossing', he: 'מרחק עצירה קצר לפני מעבר חצייה פעיל' },
   minorContact: { en: 'Minor contact', he: 'מגע קל' },
   crash: { en: 'Collision', he: 'התנגשות' },
@@ -77,7 +78,7 @@ export class Assessment {
   private exit?: Onset;
   private failedCircle = false;
   private failedJunction = false;
-  private crossing?: { id: string; activeTicks: number; failed: boolean };
+  private crossing?: { id: string; peakKmh?: number; slowed?: boolean; activeTicks: number; failed: boolean };
   private following?: { id: string; ticks: number; closeTicks: number; failed: boolean };
   private lane?: { outer: boolean; onset?: Onset; occupied: boolean };
   private opposingTicks = 0;
@@ -285,6 +286,13 @@ export class Assessment {
       const curb = offset(c, heading, -c.length / 2);
       const gap = dot(minus(curb, p), forward(heading)) - VEHICLE_LENGTH / 2;
       if (this.crossing?.id === c.id && enteredLine(old, p, curb, heading, c.width)) {
+        // Compare at the near edge, so braking on the stripes doesn't count.
+        const kmh = p.speed * 3.6;
+        const peak = this.crossing.peakKmh;
+        if (!this.crossing.failed && !this.crossing.slowed && peak !== undefined && kmh > 25 && peak - kmh < 5) {
+          this.warn('crossing', 'noSlowdown');
+          this.crossing.failed = true;
+        }
         record(this.completed, 'crossing', !this.crossing.failed);
         this.crossing = undefined;
         continue;
@@ -292,14 +300,22 @@ export class Assessment {
       if (gap <= 0 || Math.abs(dot(minus(c, p), right(heading))) > c.width / 2) continue;
       const active = pedestrians.some(w => w.id.startsWith(c.id) && (w.state === 'waitingToCross' ||
         (w.state === 'crossing' && Math.abs(dot(minus(w, p), right(heading))) < 2.8)));
+      // A short approach (turning in or replay takeover) lacks a baseline.
+      if (!active && gap < 10 && !this.crossing) continue;
+      this.crossing ??= { id: c.id, activeTicks: 0, failed: false };
+      if (this.crossing.id !== c.id) continue;
+      if (gap >= 10 && p.signedSpeed >= 0) {
+        this.crossing.peakKmh = Math.max(this.crossing.peakKmh ?? 0, p.speed * 3.6);
+      }
+      // A driver who stopped just short of the crossing has already slowed.
+      if (gap < 15 && p.speed < 2) this.crossing.slowed = true;
       if (!active) {
-        if (this.crossing?.id === c.id) this.crossing.activeTicks = 0;
+        this.crossing.activeTicks = 0;
         continue;
       }
-      this.crossing ??= { id: c.id, activeTicks: 0, failed: false };
       // Only after half a second of conflict, if stopping before the line
       // would require more than 4 m/s² of deceleration (v² = 2as).
-      if (this.crossing.id === c.id && ++this.crossing.activeTicks >= 30 && !this.crossing.failed &&
+      if (++this.crossing.activeTicks >= 30 && !this.crossing.failed &&
         p.signedSpeed > 3 && p.speed ** 2 > 8 * gap) {
         this.warn('crossing', 'crossingSpeed');
         this.crossing.failed = true;

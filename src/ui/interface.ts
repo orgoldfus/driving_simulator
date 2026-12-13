@@ -110,7 +110,7 @@ export function launcher(locale: Locale, settings: Preferences, touch = false) {
                 <input type="radio" name="scenario" value="free" ${settings.mode === 'free' ? 'checked' : ''}>
                 <span class="scenario-icon">${icon('compass')}</span>
                 <span class="scenario-text"><strong>${t.freeTitle}</strong><small>${t.freeDesc}</small></span>
-                <span class="radio-marker"></span>
+                <span class="radio-marker">${icon('check')}</span>
               </label>
               <strong class="practice-caption">${he ? 'תרגול רציף' : 'Continuous practice'}</strong>
               ${choices.map(key => `
@@ -118,7 +118,7 @@ export function launcher(locale: Locale, settings: Preferences, touch = false) {
                   <input type="radio" name="scenario" value="${key}" ${settings.mode === key ? 'checked' : ''}>
                   <span class="scenario-icon">${icon(drillIcons[key])}</span>
                   <span class="scenario-text"><strong>${key === 'mixed' ? he ? 'תרגול משולב' : 'Mixed practice' : drillNames[key][locale]}</strong></span>
-                  <span class="radio-marker"></span>
+                  <span class="radio-marker">${icon('check')}</span>
                 </label>`).join('')}
             </fieldset>
           </section>
@@ -154,7 +154,7 @@ export function launcher(locale: Locale, settings: Preferences, touch = false) {
                 <label><input type="radio" name="transmission" value="manual" ${settings.transmission === 'manual' ? 'checked' : ''}><span>${t.manual}</span></label>
               </div>
             </fieldset>
-            <button class="primary-button start-button" type="button" data-action="start">${icon('play')}${t.start}</button>
+            <button class="primary-button start-button" type="button" data-action="start">${t.start}${icon('arrow', 'directional')}</button>
           </div>
           <div class="quick-keys">${controls(locale, settings.transmission)}</div>
         </main>

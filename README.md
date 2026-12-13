@@ -6,7 +6,7 @@ Drive a compact car through a fictional Israeli neighborhood with 11.3 kilometre
 
 ## Run locally
 
-Use Node.js 22.12 or newer and a desktop browser with WebGL 2, a keyboard, and a mouse or trackpad.
+Use Node.js 22.12 or newer and a WebGL 2 browser. Use a touchscreen in landscape or a keyboard and mouse or trackpad.
 
 ```sh
 npm ci
@@ -60,6 +60,13 @@ The two east–west boulevards linking the promenade to Tower Square have two la
 
 ## Controls
 
+On touchscreens, turn the device sideways. Rotating back to portrait pauses the drive. Return to landscape and tap **Resume drive** to continue.
+
+- Hold the large arrows to steer while pressing **GAS** or **BRAKE**. Brake pressure builds gradually to full strength.
+- Tap the small arrows to signal or cancel. Tap the windshield for wipers and the map pin to choose a destination.
+- Drag the road view to look around. Hold either eye for a 45° glance, or double-tap and hold for 90°. The crosshair centers the view.
+- Use **R**, **N** and **D** for reverse, neutral and drive. In manual mode, tap **+** for first gear and use **+** and **−** to shift.
+
 | Action | Keyboard or mouse |
 | --- | --- |
 | Accelerate and brake | **W** and **S**, or **↑** and **↓**. Hold **S** or **↓** to increase brake pressure gradually. **Space** requests full braking immediately. |
@@ -82,6 +89,7 @@ Passing traffic is audible to the left and right. Birds, neighborhood ambience, 
 npm test
 npm run build
 npm run test:browser
+npm run test:mobile
 npm run test:practice
 npm run bench
 ```

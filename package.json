@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:browser": "node tools/check-browser.mjs",
+    "test:mobile": "node tools/check-mobile.mjs",
     "bench": "node tools/check-browser.mjs --bench",
     "test:practice": "node tools/check-practice.mjs"
   },

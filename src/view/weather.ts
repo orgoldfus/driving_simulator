@@ -15,8 +15,9 @@ export function createSky() {
   const dusk = { value: 0 }
   const night = { value: 0 }
   const haze = { value: 0 }
+  const sun = { value: new T.Vector3() }
   const sky = new T.Mesh(new T.SphereGeometry(202, 26, 14), new T.ShaderMaterial({
-    uniforms: { wet, dusk, night, haze },
+    uniforms: { wet, dusk, night, haze, sun },
     side: T.BackSide,
     depthWrite: false,
     vertexShader: `
@@ -25,6 +26,7 @@ export function createSky() {
     `,
     fragmentShader: `
       uniform float wet, dusk, night, haze;
+      uniform vec3 sun;
       varying vec3 vSky;
       ${noise}
       void main() {
@@ -32,18 +34,20 @@ export function createSky() {
         float h = max(d.y, 0.);
         vec2 p = d.xz * 3.8 / (h + .43) + vec2(11.2,2.1);
         float cloud = n(p) * .58 + n(p * 2.03) * .25 + n(p * 4.14) * .12 + n(p * 8.62) * .05;
-        vec3 blue = mix(vec3(.72,.81,.82), vec3(.32,.56,.73), smoothstep(.0, .75, h));
+        vec3 blue = mix(vec3(.76,.86,.95), vec3(.065,.32,.72), pow(smoothstep(.0, .65, h), .45));
         vec3 cloudColor = mix(vec3(.58,.64,.69), vec3(.90,.91,.90), smoothstep(.30,.77,cloud));
-        vec3 dry = mix(blue, cloudColor, smoothstep(.62,.78,cloud) * .78);
+        vec3 dry = mix(blue, cloudColor, smoothstep(.53,.69,cloud) * .94);
         vec3 storm = mix(vec3(.33,.40,.46), vec3(.76,.79,.81), smoothstep(.12,.9,cloud));
         storm = mix(storm, vec3(.70,.74,.76), .48 * (1. - smoothstep(.0,.24,h)));
         vec3 day = mix(dry, storm, wet);
         day = mix(day, vec3(.69,.68,.57), haze * (.45 + .45 * (1. - h)));
-        float west = pow(max(0., dot(d, normalize(vec3(-.86,.07,-.49)))), 3.);
+        float west = pow(max(0., dot(d, sun)), 3.);
         vec3 twilight = mix(vec3(.08,.15,.26), vec3(.74,.41,.24), (1. - smoothstep(0.,.58,h)) * .65);
         twilight += vec3(.56,.20,.045) * west * (1. - smoothstep(.10,.55,h));
-        twilight *= .71 + .30 * cloud;
-        float disk = smoothstep(.9992,.9997,dot(d, normalize(vec3(-.86,.095,-.49))));
+        twilight *= .62 + .36 * cloud;
+        twilight += vec3(.78,.28,.105) * smoothstep(.48,.64,cloud) * (1. - smoothstep(.16,.55,h));
+        twilight += vec3(1.,.47,.16) * pow(west, 12.);
+        float disk = smoothstep(.9992,.9997,dot(d, sun));
         twilight += vec3(1.1,.53,.12) * disk * (1. - wet);
         vec3 dark = mix(vec3(.022,.033,.058), vec3(.006,.009,.023), h);
         dark *= .72 + .38 * cloud;
@@ -55,11 +59,11 @@ export function createSky() {
     `,
   }))
   sky.frustumCulled = false
-  return { sky, wet, dusk, night, haze }
+  return { sky, wet, dusk, night, haze, sun }
 }
 
 export function asphalt() {
-  const reflection = new T.WebGLRenderTarget(352, 198)
+  const reflection = new T.WebGLRenderTarget(576, 324)
   const texture = { value: reflection.texture }
   const project = { value: new T.Matrix4() }
   const wet = { value: 0 }
@@ -83,16 +87,17 @@ export function asphalt() {
       .replace('#include <color_fragment>', `#include <color_fragment>
         float grain = hash(floor(vRoad.xz * 88.0));
         float mottling = n(vRoad.xz * .9) * .76 + n(vRoad.xz * 5.5) * .24;
-        diffuseColor.rgb *= mix(.75, 1.21, mottling) * (.88 + .22 * grain);
+        diffuseColor.rgb *= mix(.75, 1.21, mottling) * (1.0 + .36 * (grain - .5) * (1. - smoothstep(.03,.16,length(fwidth(vRoad.xz)))));
         diffuseColor.rgb *= mix(1.0,.49,roadWet);
       `)
       .replace('#include <opaque_fragment>', `
         if (roadWet > .02) {
           vec4 projected = roadProject * vec4(vRoad, 1.0);
-          vec2 uv = projected.xy / projected.w * .5 + .5;
+          // The forward capture cannot reflect the street behind the car.
+          vec2 uv = projected.xy / max(projected.w, .001) * .5 + .5;
           vec2 jitter = vec2(n(vRoad.xz * vec2(.9,3.)),n(vRoad.zx * 1.4)) - .5;
           uv += jitter * (.002 + .005 * (1. - mottling));
-          float edge = smoothstep(0.,.10,uv.x) * smoothstep(0.,.10,uv.y) *
+          float edge = step(.001, projected.w) * smoothstep(0.,.10,uv.x) * smoothstep(0.,.10,uv.y) *
                        smoothstep(0.,.10,1.-uv.x) * smoothstep(0.,.10,1.-uv.y);
           vec3 refl = texture2D(roadReflection,uv).rgb * .40 +
                       texture2D(roadReflection,uv + vec2(.004,.001)).rgb * .30 +
@@ -100,7 +105,7 @@ export function asphalt() {
           float grazing = 1. - clamp(normalize(cameraPosition - vRoad).y,0.,1.);
           float puddle = smoothstep(.33,.73,mottling);
           vec3 rainReflection = mix(outgoingLight * .86,refl * .82,edge);
-          outgoingLight = mix(outgoingLight,rainReflection,roadWet * (.22 + .22 * puddle) * grazing);
+          outgoingLight = mix(outgoingLight,rainReflection,roadWet * (.26 + .44 * puddle) * grazing);
         }
         #include <opaque_fragment>
       `)

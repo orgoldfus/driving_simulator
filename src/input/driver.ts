@@ -29,6 +29,7 @@ const repeatGlanceWindow = 280
 
 export class DriverControls {
   private readonly held = new Set<string>()
+  private readonly touches = new Map<number, HTMLElement>()
   private actions: Action[] = []
   private pointer: { id: number; x: number; y: number } | null = null
   private pedal = 0
@@ -47,45 +48,63 @@ export class DriverControls {
     if (!held && !action && event.code !== 'KeyC') return
     event.preventDefault()
     if (event.repeat) return
-    if (glance && !this.held.has(event.code)) {
-      const previous = this.lastGlancePress.get(event.code)
-      if (previous !== undefined && event.timeStamp - previous <= repeatGlanceWindow) {
-        this.wideGlances.add(event.code)
-        this.lastGlancePress.delete(event.code)
+    this.press(event.code, event.timeStamp)
+  }
+
+  private press(code: string, time: number, touch = false) {
+    const glance = glanceCodes.has(code)
+    if (glance) {
+      const previous = this.lastGlancePress.get(code)
+      if (previous !== undefined && time - previous <= repeatGlanceWindow) {
+        this.wideGlances.add(code)
+        this.lastGlancePress.delete(code)
       } else {
         this.lastGlancePress.clear()
-        this.lastGlancePress.set(event.code, event.timeStamp)
+        this.lastGlancePress.set(code, time)
       }
     }
-    if (held) this.held.add(event.code)
+    if (!touch && (glance || heldCodes.has(code))) this.held.add(code)
+    const action = edgeActions[code]
     if (glance) this.updateLook()
     if (action) this.actions.push(action)
-    if (event.code === 'KeyC') this.center()
+    if (code === 'KeyC') this.center()
   }
 
   keyUp(event: KeyboardEvent) {
-    if (this.held.delete(event.code) && glanceCodes.has(event.code)) {
-      this.wideGlances.delete(event.code)
+    if (this.held.delete(event.code)) this.release(event.code)
+  }
+
+  private release(code: string) {
+    if (!this.down(code) && glanceCodes.has(code)) {
+      this.wideGlances.delete(code)
       this.updateLook()
     }
   }
 
+  private down(code: string) {
+    if (this.held.has(code)) return true
+    for (const button of this.touches.values()) if (button.dataset.code === code) return true
+    return false
+  }
+
   sample(tick: number): DriverInput {
-    const left = this.held.has('KeyA') || this.held.has('ArrowLeft')
-    const right = this.held.has('KeyD') || this.held.has('ArrowRight')
-    const throttle = Number(this.held.has('KeyW') || this.held.has('ArrowUp'))
-    const pressing = this.held.has('KeyS') || this.held.has('ArrowDown')
+    const left = this.down('KeyA') || this.down('ArrowLeft')
+    const right = this.down('KeyD') || this.down('ArrowRight')
+    const throttle = Number(this.down('KeyW') || this.down('ArrowUp'))
+    const pressing = this.down('KeyS') || this.down('ArrowDown')
     this.pedal = pressing ? Math.min(1, this.pedal + 1 / 42) : 0
-    const brake = this.held.has('Space') ? 1 : this.pedal
+    const brake = this.down('Space') ? 1 : this.pedal
     const actions = this.actions
     this.actions = []
     return { tick, steer: Number(right) - Number(left), throttle, brake, actions }
   }
 
   clear() {
-    const glancing = this.held.has('KeyQ') || this.held.has('KeyE')
+    const glancing = this.down('KeyQ') || this.down('KeyE')
     this.pedal = 0
     this.held.clear()
+    for (const button of this.touches.values()) button.classList.remove('pressed')
+    this.touches.clear()
     this.lastGlancePress.clear()
     this.wideGlances.clear()
     this.actions = []
@@ -96,6 +115,12 @@ export class DriverControls {
   center() {
     this.yaw = 0
     this.pitch = 0
+    for (const [id, button] of this.touches) {
+      if (glanceCodes.has(button.dataset.code!)) {
+        this.touches.delete(id)
+        button.classList.remove('pressed')
+      }
+    }
     for (const code of glanceCodes) this.held.delete(code)
     this.lastGlancePress.clear()
     this.wideGlances.clear()
@@ -103,14 +128,36 @@ export class DriverControls {
   }
 
   private updateLook() {
-    const side = Number(this.held.has('KeyE')) - Number(this.held.has('KeyQ'))
+    const side = Number(this.down('KeyE')) - Number(this.down('KeyQ'))
     const wide = this.wideGlances.has(side < 0 ? 'KeyQ' : 'KeyE')
     this.look(side === 0 ? this.yaw : side * glanceYaw * (wide ? 2 : 1), side === 0 ? this.pitch : 0)
   }
 
+  bindTouch(host: HTMLElement, active: () => boolean) {
+    for (const button of host.querySelectorAll<HTMLElement>('[data-code]')) {
+      const code = button.dataset.code!
+      button.addEventListener('pointerdown', event => {
+        if (!active() || event.button !== 0) return
+        event.preventDefault()
+        button.setPointerCapture(event.pointerId)
+        this.touches.set(event.pointerId, button)
+        this.press(code, event.timeStamp, true)
+        button.classList.add('pressed')
+      })
+      const release = (event: PointerEvent) => {
+        if (!this.touches.delete(event.pointerId)) return
+        if (![...this.touches.values()].includes(button)) button.classList.remove('pressed')
+        this.release(code)
+      }
+      button.addEventListener('pointerup', release)
+      button.addEventListener('pointercancel', release)
+      button.addEventListener('lostpointercapture', release)
+    }
+  }
+
   bindPointer(host: HTMLElement, active: () => boolean) {
     host.addEventListener('pointerdown', event => {
-      if (!active() || !event.isPrimary || event.button !== 0) return
+      if (!active() || this.pointer || event.button !== 0) return
       event.preventDefault()
       host.focus({ preventScroll: true })
       host.setPointerCapture(event.pointerId)

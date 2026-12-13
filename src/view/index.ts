@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { createMirrorPass, STREET_DETAIL } from './mirrors'
+import { createLighting } from './lighting'
 import { roadHeight } from '../content/road-relief'
 import { NEIGHBORHOOD } from '../content/neighborhood'
 import type { Pose, Transmission, WorldSnapshot } from '../sim/types'
@@ -9,6 +11,10 @@ import { asphalt, createAirborneRain, createRain, createSky, RAIN_LAYER } from '
 
 function angleBetween(from: number, to: number) {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from))
+}
+
+function receiveStreetShadows(object: T.Object3D) {
+  if (object instanceof T.Mesh && object.material.isMeshStandardMaterial) object.receiveShadow = true
 }
 
 function applyPose(model: T.Object3D, pose: Pose, previous: Pose | undefined, blend: number) {
@@ -29,22 +35,22 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
   const scene = new T.Scene()
   const fog = new T.FogExp2('#abb4bd', .010)
   scene.fog = fog
-  const key = new T.DirectionalLight('#fbf0df', 2.05)
+  const key = new T.DirectionalLight('#ffedd0', 2.05)
   key.position.set(-34, 63, -28)
-  const fill = new T.HemisphereLight('#e3eafa', '#777463', 2.07)
+  const fill = new T.HemisphereLight('#bcd7ff', '#ab9279', 2.07)
   const headlight = new T.SpotLight('#fff3de', 0, 66, .43, .61)
   const headlampOrigin = new T.Vector3(0, .68, -1.94)
   const headlampAim = new T.Vector3(.4, -.21, -28)
   scene.add(key, fill, headlight, headlight.target)
-  const skyDay = new T.Color('#e3eafa')
-  const skyEvening = new T.Color('#c5b7b6')
+  const skyDay = new T.Color('#bcd7ff')
+  const skyEvening = new T.Color('#c2c6ef')
   const skyNight = new T.Color('#7c9ac1')
-  const sunDay = new T.Color('#fbf0df')
-  const sunEvening = new T.Color('#ffc282')
+  const sunDay = new T.Color('#ffedd0')
+  const sunEvening = new T.Color('#ff9b50')
   const fogDay = new T.Color('#c3d3d7')
   const fogRain = new T.Color('#9aa9b6')
   const fogHaze = new T.Color('#c3b9a0')
-  const fogDusk = new T.Color('#9c7c6b')
+  const fogDusk = new T.Color('#e19769')
   const fogNight = new T.Color('#23314a')
   const sky = createSky()
   scene.add(sky.sky)
@@ -63,10 +69,7 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
   key.shadow.camera.updateProjectionMatrix()
   scene.add(key.target)
   let shadowKey = ''
-  scene.traverse(object => {
-    if (object instanceof T.Mesh && object.material.isMeshStandardMaterial) object.receiveShadow = true
-  })
-  const cockpit = createCockpit(transmission)
+  scene.traverse(receiveStreetShadows)
   for (const parked of NEIGHBORHOOD.parked) {
     const car = createVehicle(parked.color, parked.id, true)
     applyPose(car.model, parked, undefined, 1)
@@ -80,12 +83,15 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
   const pedestrianMeshes = new Map<string, ReturnType<typeof createWalker>>()
   const travel = new Map<string, number>()
   const camera = new T.PerspectiveCamera(56, 1, .034, 208)
+  const lighting = createLighting(renderer, camera, key)
+  const cockpit = createCockpit(transmission, lighting?.exterior)
   camera.layers.enable(RAIN_LAYER)
+  camera.layers.enable(STREET_DETAIL)
+  const renderMirrors = createMirrorPass(cockpit.mirrors)
   const cockpitCamera = new T.PerspectiveCamera(56, 1, .034, 9)
   const car = new T.Object3D()
   const driverLook = new T.Euler(0, 0, 0, 'YXZ')
   const head = new T.Quaternion()
-  const facing = new T.Vector3()
   const windshield = [
     new T.Vector3(-.845, 1.76, -.68), new T.Vector3(.845, 1.76, -.68),
     new T.Vector3(.943, .918, -1.39), new T.Vector3(-.943, .918, -1.39),
@@ -115,12 +121,21 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
   let lastSnapshot: WorldSnapshot | undefined
   let disposed = false
 
+  // Bound multisampled buffers by area so ultrawide displays can render at native width.
+  const pixelBudget = matchMedia('(pointer: coarse)').matches ? 1920 * 1080 : 3840 * 2160
   const resize = () => {
     const width = Math.max(1, host.clientWidth)
     const height = Math.max(1, host.clientHeight)
-    const ratio = Math.min(window.devicePixelRatio, 1.5, 1750 / width)
-    renderer.setPixelRatio(ratio)
-    renderer.setSize(width, height, false)
+    const ratio = Math.min(window.devicePixelRatio, 2, Math.sqrt(pixelBudget / (width * height)),
+      renderer.capabilities.maxTextureSize / Math.max(width, height))
+    renderer.setDrawingBufferSize(width, height, ratio)
+    // Mirror size on screen follows vertical field of view. Resize in steps during window drags.
+    const detail = T.MathUtils.clamp(Math.ceil(height * ratio / 480), 2, 5)
+    for (const mirror of cockpit.mirrors) {
+      const pixels = (mirror.outward ? 128 : 240) * detail
+      mirror.target.setSize(pixels, Math.round(pixels / mirror.camera.aspect))
+    }
+    frame = 0
     camera.aspect = cockpitCamera.aspect = width / height
     const vertical = camera.aspect < 1.2
       ? Math.min(78, 2 * T.MathUtils.radToDeg(Math.atan(.73 / camera.aspect)))
@@ -152,7 +167,7 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
     // Cache the static streetscape across all mirror, reflection and main passes.
     const sx = Math.round(snapshot.player.x / 32) * 32
     const sz = Math.round(snapshot.player.z / 32) * 32
-    const elevation = Math.round(T.MathUtils.lerp(63, 7, dusk))
+    const elevation = Math.round(T.MathUtils.lerp(41, 9, dusk))
     const region = `${sx}/${sz}/${elevation}`
     if (region !== shadowKey) {
       shadowKey = region
@@ -160,10 +175,11 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
       key.position.set(sx - 68, elevation * 2, sz - 56)
       key.shadow.needsUpdate = true
     }
+    sky.sun.value.subVectors(key.position, key.target.position).normalize()
     key.color.copy(sunDay).lerp(sunEvening, dusk)
-    key.intensity = (2.05 - rain * 1.39) * (1 - dusk * .23) * (1 - night * .95)
+    key.intensity = (4.45 - rain * 3.77) * (1 + dusk * .21) * (1 - night * .95)
     fill.color.copy(skyDay).lerp(skyEvening, dusk).lerp(skyNight, night)
-    fill.intensity = (2.07 + rain * .48) * (1 - dusk * .28) * (1 - night * .69)
+    fill.intensity = (1.68 + rain * .94) * (1 - dusk * .16) * (1 - night * .69)
     fog.color.copy(fogDay).lerp(fogRain, rain).lerp(fogHaze, haze).lerp(fogDusk, dusk).lerp(fogNight, night)
     fog.density = .007 + rain * .0115 + haze * .016 + night * .004
     renderer.setClearColor(fog.color, 1)
@@ -179,6 +195,7 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
       if (!model) {
         model = createVehicle(pose.color, pose.id)
         vehicleMeshes.set(pose.id, model)
+        model.model.traverse(receiveStreetShadows)
         scene.add(model.model)
       }
       model.model.visible = true
@@ -201,6 +218,7 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
       if (!model) {
         model = createWalker(pose.color, pose.id)
         pedestrianMeshes.set(pose.id, model)
+        model.model.traverse(receiveStreetShadows)
         scene.add(model.model)
       }
       model.model.visible = true
@@ -235,7 +253,7 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
     camera.position.copy(cockpitCamera.position).applyMatrix4(car.matrixWorld)
     camera.quaternion.copy(car.quaternion).multiply(head)
     camera.updateMatrixWorld()
-    cockpit.update(player, seconds, snapshot.navigation, snapshot.turnSignal, night)
+    cockpit.update(player, seconds, snapshot.navigation, snapshot.turnSignal)
 
     const reflected = wet && (frame % 5 === 0 || wet !== lastWet || newWorld)
     lastWet = wet
@@ -243,24 +261,16 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
       renderer.autoClear = true
       asphaltMaterial.capture(renderer, scene, camera, neighborhood.ground, neighborhood.details, sky.sky)
     }
-    for (let i = 0; i < cockpit.mirrors.length; i++) {
-      const mirror = cockpit.mirrors[i]
-      if (!(frame === 0 || newWorld || (i === 0 ? frame % 4 === 0 : frame % 6 === i))) continue
-      mirror.camera.position.copy(mirror.position).applyMatrix4(car.matrixWorld)
-      const eyeOffset = yaw * .085
-      facing.set(mirror.outward + eyeOffset, i === 0 ? -.042 : -.21, 1).applyQuaternion(car.quaternion)
-      mirror.camera.up.set(0, 1, 0)
-      mirror.camera.lookAt(mirror.camera.position.clone().add(facing))
-      sky.sky.position.copy(mirror.camera.position)
-      renderer.setRenderTarget(mirror.target)
-      renderer.clear()
-      renderer.render(scene, mirror.camera)
-    }
-    renderer.setRenderTarget(null)
     renderer.autoClear = false
     sky.sky.position.copy(camera.position)
+    lighting?.begin()
     renderer.clear()
     renderer.render(scene, camera)
+    lighting?.resolve(dusk, haze)
+
+    // Populate the shared shadow map with full street detail before drawing mirrors.
+    renderMirrors(renderer, scene, sky.sky, cockpitCamera, car, yaw)
+    cockpit.illuminate(car, key, fill)
     renderer.clearDepth()
     weather.update(seconds, rain, player.speed, wet && player.wiper ? cockpit.wipers.map(blade => [
       blade.localToWorld(bladeInner.clone()), blade.localToWorld(bladeOuter.clone()),
@@ -288,6 +298,7 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
         const materials = new Set<T.Material>()
         root.traverse(object => {
           if (!(object instanceof T.Mesh)) return
+          if (object instanceof T.InstancedMesh) object.dispose()
           geometries.add(object.geometry)
           for (const surface of Array.isArray(object.material) ? object.material : [object.material]) materials.add(surface)
         })
@@ -298,6 +309,7 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
           surface.dispose()
         }
       }
+      lighting?.dispose()
       key.shadow.dispose()
       renderer.dispose()
       renderer.forceContextLoss()

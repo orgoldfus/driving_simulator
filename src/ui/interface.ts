@@ -1,3 +1,4 @@
+import { touchControls, touchHelp } from './touch'
 import { DISTRICT_STARTS } from '../content/neighborhood'
 import { createMinimap } from './minimap'
 import cockpitPreview from '../../design/drive-preview.jpg'
@@ -80,7 +81,7 @@ function brand(text: string) {
   return `<span class="brand"><span class="brand-mark">${icon('road')}</span><span>${text}</span></span>`
 }
 
-export function launcher(locale: Locale, settings: Preferences) {
+export function launcher(locale: Locale, settings: Preferences, touch = false) {
   const t = strings[locale]
   const he = locale === 'he'
   const select = (field: 'density' | 'timing' | 'count', options: Record<string, string>) =>
@@ -94,7 +95,7 @@ export function launcher(locale: Locale, settings: Preferences) {
           ${brand(t.brand)}
           <div class="header-actions">
             <button class="text-button" type="button" data-action="history">${icon('clock')}${he ? 'התקדמות' : 'Progress'}</button>
-            <button type="button" class="control-link" data-action="controls" title="${t.controls}" aria-label="${t.controls}">${icon('keyboard')}<span>${t.controls}</span></button>
+            <button type="button" class="control-link" data-action="controls" title="${t.controls}" aria-label="${t.controls}">${icon(touch ? 'help' : 'keyboard')}<span>${t.controls}</span></button>
             <button class="locale-button" type="button" data-action="locale" aria-label="${t.localeAction}">
               <span class="${locale === 'en' ? 'language-active' : ''}" lang="en">EN</span><span class="locale-divider"></span><span class="${locale === 'he' ? 'language-active' : ''}" lang="he">עברית</span>
             </button>
@@ -161,7 +162,7 @@ export function launcher(locale: Locale, settings: Preferences) {
     </div>`
 }
 
-export function driveInterface(locale: Locale, spec: SessionSpec, muted: boolean) {
+export function driveInterface(locale: Locale, spec: SessionSpec, muted: boolean, touch = false) {
   const t = strings[locale]
   const title = spec.drill ? drillNames[spec.drill][locale] : t.freeTitle
   return `
@@ -173,7 +174,7 @@ export function driveInterface(locale: Locale, spec: SessionSpec, muted: boolean
           ${!spec.drill ? `<label class="drive-destination"><span class="sr-only">${t.destination}</span>${icon('location')}<select name="destination">${destinationOptions(locale, spec.destination ?? null)}</select></label>` : ''}
           <button class="finish-button" data-action="finish">${locale === 'he' ? 'סיום' : 'Finish'}</button>
           <button class="icon-button sound-button" type="button" data-action="sound" aria-label="${muted ? t.soundOff : t.soundOn}" title="${muted ? t.soundOff : t.soundOn}">${icon(muted ? 'mute' : 'audio')}</button>
-          <button class="icon-button" type="button" data-action="controls" aria-label="${t.controls}" title="${t.controls}">${icon('keyboard')}</button>
+          <button class="icon-button" type="button" data-action="controls" aria-label="${t.controls}" title="${t.controls}">${icon(touch ? 'help' : 'keyboard')}</button>
           <button class="icon-button pause-button" type="button" data-action="pause" aria-label="${t.pause}" title="${t.pause}">${icon('pause')}</button>
         </div>
       </header>
@@ -188,11 +189,12 @@ export function driveInterface(locale: Locale, spec: SessionSpec, muted: boolean
           <span class="sr-only turn-signal-status" role="status"></span>
         </div>
         <div class="speed-indicator"><strong class="speed-value">0</strong><span>${t.kmh}</span></div>
-        <span class="gear-indicator" dir="ltr">N</span>
+        <span class="gear-indicator" dir="ltr"></span>
         <span class="first-gear binding" hidden><kbd>1</kbd>${t.firstGear}</span>
         <span class="wiper-indicator" aria-label="${t.wipers}" title="${t.wipers}" hidden>${icon('rain')}</span>
         <div class="posted-limit"><span>${t.speedLimit}</span><strong class="limit-indicator" dir="ltr"></strong></div>
       </div>
+      ${touch ? touchControls(locale, spec.transmission) : ''}
     </main>`
 }
 
@@ -202,6 +204,7 @@ export function createHud(root: HTMLElement, locale: Locale, spec: SessionSpec) 
   const drawMap = createMinimap(root.querySelector<HTMLCanvasElement>('.minimap')!)
   const speed = find('.speed-value')
   const gear = find('.gear-indicator')
+  const gearButtons = root.querySelectorAll<HTMLElement>('.gears button')
   const firstGear = find('.first-gear')
   const limit = find('.limit-indicator')
   const signals = find('.turn-signals')
@@ -224,7 +227,11 @@ export function createHud(root: HTMLElement, locale: Locale, spec: SessionSpec) 
       drawMap(snapshot)
       const player = snapshot.player
       put(speed, String(Math.round(player.speed * 3.6)))
-      put(gear, player.gear < 0 ? 'R' : player.gear === 0 ? 'N' : spec.transmission === 'automatic' ? 'D' : String(player.gear))
+      const selectedGear = player.gear < 0 ? 'R' : player.gear === 0 ? 'N' : spec.transmission === 'automatic' ? 'D' : String(player.gear)
+      if (gear.textContent !== selectedGear) {
+        put(gear, selectedGear)
+        for (const button of gearButtons) button.setAttribute('aria-pressed', String(button.textContent === selectedGear))
+      }
       firstGear.hidden = spec.transmission !== 'manual' || player.gear !== 0
       put(limit, String(snapshot.limit))
       const direction = snapshot.turnSignal?.direction ?? 'off'
@@ -270,7 +277,7 @@ export function createHud(root: HTMLElement, locale: Locale, spec: SessionSpec) 
 
 export type Panel = 'loading' | 'paused' | 'crashed' | 'error' | 'controls'
 
-export function panel(locale: Locale, type: Panel, fromDrive: boolean, transmission: SessionSpec['transmission'], lostFocus = false) {
+export function panel(locale: Locale, type: Panel, fromDrive: boolean, transmission: SessionSpec['transmission'], lostFocus = false, touch = false) {
   const t = strings[locale]
   const actions = type === 'paused'
     ? `<button class="primary-button" type="button" data-action="resume">${icon('play')}${t.resume}</button><button class="secondary-button" type="button" data-action="retry">${t.retry}</button><button class="secondary-button" type="button" data-action="new">${t.newDrive}</button>`
@@ -283,7 +290,7 @@ export function panel(locale: Locale, type: Panel, fromDrive: boolean, transmiss
     ${type === 'controls' ? `<button type="button" class="icon-button close-dialog" data-action="close-controls" aria-label="${t.close}">${icon('close')}</button>` : ''}
     <h2 id="session-title">${title}</h2>
     ${description ? `<p>${description}</p>` : ''}
-    ${type === 'controls' ? `<div class="full-controls">${controls(locale, transmission, true)}</div>${fromDrive ? `<div class="dialog-actions"><button class="primary-button" type="button" data-action="resume">${t.resume}</button></div>` : ''}` : ''}
+    ${type === 'controls' ? `${touch ? touchHelp(locale, transmission) : `<div class="full-controls">${controls(locale, transmission, true)}</div>`}${fromDrive ? `<div class="dialog-actions"><button class="primary-button" type="button" data-action="resume">${t.resume}</button></div>` : ''}` : ''}
     ${actions ? `<div class="dialog-actions">${actions}</div>` : ''}
   </dialog>`
 }

@@ -13,7 +13,7 @@ const leather = material('#292c2f', .82)
 const satin = material('#53575b', .58)
 const accent = new T.MeshBasicMaterial({ color: '#b85748' })
 const rounded = new RoundedBoxGeometry(1, 1, 1, 4, .15)
-const wheelRing = new T.TorusGeometry(.259, .041, 10, 52)
+const wheelRing = new T.TorusGeometry(.259, .041, 24, 104)
 const up = new T.Vector3(0, 1, 0)
 export const eyePoint = new T.Vector3(-.365, 1.28, .16)
 
@@ -99,7 +99,15 @@ function mirror(
   return { target, position: shell.position.clone(), outward, camera, mesh, repeater }
 }
 
-export function createCockpit(transmission: Transmission) {
+export function createMirrors(root: T.Group) {
+  return [
+    mirror(root, .107, 1.552, -.82, .483, .141, -.13, 0, 480),
+    mirror(root, -1.001, 1.039, -.78, .235, .151, .47, -.23, 256),
+    mirror(root, 1.004, 1.039, -.76, .235, .151, -.59, .25, 256),
+  ]
+}
+
+export function createCockpit(transmission: Transmission, exterior?: T.Texture) {
   const scene = new T.Scene()
   const root = new T.Group()
   const cabinFill = new T.HemisphereLight('#e3eaf8', '#777785', 1.95)
@@ -122,10 +130,10 @@ export function createCockpit(transmission: Transmission) {
   dashGrain.repeat.set(5, 5)
   const texturedVinyl = vinyl.clone()
   texturedVinyl.bumpMap = dashGrain
-  texturedVinyl.bumpScale = .003
+  texturedVinyl.bumpScale = .009
   const texturedLeather = leather.clone()
   texturedLeather.bumpMap = dashGrain
-  texturedLeather.bumpScale = .002
+  texturedLeather.bumpScale = .012
   const fabric = material('#4a4b4c', .95)
   fabric.bumpMap = dashGrain
   fabric.bumpScale = .003
@@ -137,7 +145,28 @@ export function createCockpit(transmission: Transmission) {
   place(root, rounded, seam, .185, .735, -.657, 1.34, .013, .026, 0, -.05)
   place(root, rounded, black, .01, .914, -1.52, 1.76, .036, .19)
   place(root, rounded, soft, .02, .47, -.90, 1.75, .43, .53)
-  const hood = material('#697985', .60)
+  const hood = material('#445465', .32)
+  // Project the reflected view ray onto the exterior image. The cabin uses
+  // the same field of view, so the reflection follows head and body rotation.
+  if (exterior) {
+    hood.onBeforeCompile = shader => {
+      shader.uniforms.streetImage = { value: exterior }
+      shader.fragmentShader = 'uniform sampler2D streetImage; uniform mat4 projectionMatrix;\n' + shader.fragmentShader
+        .replace('#include <opaque_fragment>', `
+          vec3 eye = normalize(vViewPosition);
+          vec3 r = reflect(-eye, normal);
+          vec4 clip = projectionMatrix * vec4(r * 24. - vViewPosition, 1.);
+          vec2 uv = clip.xy / max(.01, clip.w) * .5 + .5;
+          vec2 edge = smoothstep(vec2(0.), vec2(.06), min(uv, 1. - uv));
+          vec3 reflected = texture2D(streetImage, uv).rgb * .5
+            + texture2D(streetImage, uv + vec2(.002,.004)).rgb * .25
+            + texture2D(streetImage, uv - vec2(.002,.004)).rgb * .25;
+          float gloss = .035 + .40 * pow(1. - clamp(dot(eye, normal), 0., 1.), 5.);
+          outgoingLight = mix(outgoingLight, reflected, edge.x * edge.y * gloss);
+          #include <opaque_fragment>`)
+    }
+    hood.customProgramCacheKey = () => 'hoodReflection'
+  }
   place(root, rounded, hood, 0, .865, -1.83, 1.76, .12, .94, 0, -.055)
   for (const side of [-1, 1]) {
     beam(root, new T.Vector3(side * .925, .83, -1.36), new T.Vector3(side * .849, 1.76, -.68), .122, texturedVinyl)
@@ -161,11 +190,7 @@ export function createCockpit(transmission: Transmission) {
   }
   place(root, rounded, soft, 0, 1.787, -.05, 1.79, .095, 1.50, 0, .05)
   beam(root, new T.Vector3(.111, 1.597, -.887), new T.Vector3(.111, 1.766, -.71), .037, black)
-  const mirrors = [
-    mirror(root, .107, 1.552, -.82, .483, .141, -.13, 0, 320),
-    mirror(root, -1.001, 1.039, -.78, .235, .151, .47, -.23, 172),
-    mirror(root, 1.004, 1.039, -.76, .235, .151, -.59, .25, 172),
-  ]
+  const mirrors = createMirrors(root)
   const v = .152
   vent(root, v, .751, -.627, .173, .05)
   vent(root, v + .204, .749, -.630, .174, .05)
@@ -183,7 +208,7 @@ export function createCockpit(transmission: Transmission) {
     place(root, cylinder, black, .254 + side * .129, .665, -.513, .024, .013, .024, 0, Math.PI / 2)
   }
   for (let i = -2; i <= 2; i++) place(root, rounded, black, .254 + i * .032, .665, -.532, .026, .024, .019)
-  const consoleMap = texture(384, 160, () => {})
+  const consoleMap = texture(384 * 2, 160 * 2, ctx => ctx.scale(2, 2))
   consoleMap.anisotropy = 4
   const consoleContext = consoleMap.image.getContext('2d') as CanvasRenderingContext2D
   let lastNav = 'initial'
@@ -233,7 +258,7 @@ export function createCockpit(transmission: Transmission) {
 
   place(root, rounded, texturedVinyl, -.365, .943, -.793, .592, .252, .258, 0, -.19)
   place(root, rounded, black, -.365, .933, -.676, .549, .222, .051, 0, -.12)
-  const clusterMap = texture(464, 194, () => {})
+  const clusterMap = texture(464 * 2, 194 * 2, ctx => ctx.scale(2, 2))
   clusterMap.anisotropy = 4
   const context = clusterMap.image.getContext('2d') as CanvasRenderingContext2D
   place(root, flat, new T.MeshBasicMaterial({ map: clusterMap, toneMapped: false }), -.365, .925, -.641, .428, .166, 1, 0, -.12)
@@ -244,6 +269,13 @@ export function createCockpit(transmission: Transmission) {
   wheel.add(steering)
   root.add(wheel)
   place(steering, wheelRing, texturedLeather, 0, 0, 0, 1, .99, 1)
+  const stitches = new T.InstancedMesh(new T.BoxGeometry(.005, .0016, .0016), material('#a38e73'), 168)
+  for (let i = 0; i < stitches.count; i++) {
+    const angle = i * Math.PI * 2 / stitches.count
+    stitches.setMatrixAt(i, new T.Matrix4().makeRotationZ(angle)
+      .setPosition(-.235 * Math.sin(angle), .235 * .99 * Math.cos(angle), .032))
+  }
+  steering.add(stitches)
   const wheelSeam = new T.TorusGeometry(.231, .003, 6, 72)
   place(steering, wheelSeam, seam, 0, 0, .017, 1, .99, 1)
   for (const side of [-1, 1]) {
@@ -266,9 +298,7 @@ export function createCockpit(transmission: Transmission) {
     return joint
   })
   let lastInstrument = ''
-  function update(player: PlayerSnapshot, seconds: number, navigation: NavigationSnapshot | null, signal: WorldSnapshot['turnSignal'], darkness: number) {
-    cabinFill.intensity = 1.95 - darkness * 1.34
-    light.intensity = 1 - darkness * .85
+  function update(player: PlayerSnapshot, seconds: number, navigation: NavigationSnapshot | null, signal: WorldSnapshot['turnSignal']) {
     const oldNav = lastNav
     drawConsole(navigation)
     if (lastNav !== oldNav) consoleMap.needsUpdate = true
@@ -306,5 +336,39 @@ export function createCockpit(transmission: Transmission) {
     }
     return phase
   }
-  return { scene, mirrors, wipers, update }
+  // The interior has a separate camera and depth range. Project its local
+  // coordinates back into the street shadow map as the car moves.
+  const toShadow = { value: new T.Matrix4() }
+  const streetDepth = { value: null as T.DepthTexture | null }
+  const inverseCar = new T.Quaternion()
+  const surfaces = new Set<T.MeshStandardMaterial>()
+  root.traverse(object => {
+    if (object instanceof T.Mesh && object.material instanceof T.MeshStandardMaterial) surfaces.add(object.material)
+  })
+  for (const surface of surfaces) {
+    const reflection = surface === hood && exterior ? surface.onBeforeCompile : undefined
+    surface.onBeforeCompile = (shader, renderer) => {
+      reflection?.call(surface, shader, renderer)
+      shader.uniforms.toShadow = toShadow
+      shader.uniforms.streetDepth = streetDepth
+      shader.vertexShader = 'uniform mat4 toShadow; varying vec3 shadowPoint;\n' + shader.vertexShader
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          shadowPoint = (toShadow * inverse(viewMatrix) * mvPosition).xyz;`)
+      shader.fragmentShader = 'uniform highp sampler2DShadow streetDepth; varying vec3 shadowPoint;\n' + shader.fragmentShader
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          float exposure = texture(streetDepth, shadowPoint);
+          reflectedLight.directDiffuse *= exposure;
+          reflectedLight.directSpecular *= exposure;`)
+    }
+  }
+  function illuminate(car: T.Object3D, sun: T.DirectionalLight, fill: T.HemisphereLight) {
+    toShadow.value.multiplyMatrices(sun.shadow.matrix, car.matrixWorld)
+    streetDepth.value = sun.shadow.map!.depthTexture
+    light.position.subVectors(sun.position, sun.target.position).applyQuaternion(inverseCar.copy(car.quaternion).invert())
+    light.color.copy(sun.color)
+    light.intensity = sun.intensity * .73
+    cabinFill.color.copy(fill.color)
+    cabinFill.intensity = fill.intensity * .91
+  }
+  return { scene, mirrors, wipers, update, illuminate }
 }

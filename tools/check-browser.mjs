@@ -18,6 +18,10 @@ try {
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  // WebGL shader compilation failures can leave the UI running over a blank road.
+  page.on('console', message => {
+    if (message.type() === 'error' && /WebGLProgram|Shader Error/.test(message.text())) errors.push(message.text());
+  });
   const action = name => page.locator(`[data-action="${name}"]`);
   const waitDriving = () => page.waitForFunction(() => window.driveDiagnostics?.().status === 'driving');
   const select = (name, value) => page.locator(`label:has(input[name="${name}"][value="${value}"])`).click();

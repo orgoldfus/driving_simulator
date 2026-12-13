@@ -9,9 +9,18 @@
 @import url("./tokens.css");
 @import url("./base.css");
 
-.launch-shell { width: min(var(--container), 100% - 64px); margin: auto; }
+.launch-shell {
+  /* Scale with both dimensions so short, wide windows still fit the controls. */
+  --menu-size: clamp(1rem, min(1.15vw, 1.84svh), 1.5rem);
+  --text-sm: calc(.875 * var(--menu-size));
+  --text-md: var(--menu-size);
+  --text-lg: calc(1.2 * var(--menu-size));
+  font-size: var(--menu-size);
+  width: min(100% - 64px, clamp(72.5em, 86vw, 88em));
+  margin: auto;
+}
 .site-header, .brand, .header-actions, .quick-keys, .binding, .keys { display: flex; align-items: center; }
-.site-header { justify-content: space-between; min-height: 80px; border-bottom: 1px solid var(--line); gap: 8px; }
+.site-header { justify-content: space-between; min-height: 5em; border-bottom: 1px solid var(--line); gap: 8px; }
 .brand { gap: 12px; font-weight: 700; font-size: var(--text-lg); letter-spacing: -.02em; }
 .brand-mark { display: inline-grid; flex: none; width: 36px; height: 36px; place-items: center; border-radius: 8px; background: var(--accent); color: var(--accent-ink); }
 .brand-mark .icon { width: 21px; height: 21px; }
@@ -33,15 +42,15 @@
 .secondary-button:hover { background: var(--hover); }
 .primary-button .icon, .secondary-button .icon { width: 18px; height: 18px; }
 
-.launch-main { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 32px 64px; padding-block: 56px 32px; }
-.launch-main h1 { font-size: 40px; margin-block-end: 24px; }
+.launch-main { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 2em 4em; padding-block: 3.5em 2em; }
+.launch-main h1 { font-size: 2.5em; margin-block-end: .6em; }
 fieldset, legend { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
-.scenario-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.scenario-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75em; }
 .regular, .practice-caption { grid-column: 1 / -1; }
-.practice-caption { margin: 16px 0 4px; font-size: var(--text-lg); }
+.practice-caption { margin: .833em 0 .208em; font-size: var(--text-lg); }
 .scenario-row {
   display: grid; position: relative; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
-  gap: 16px; min-height: 64px; padding: 12px 16px; cursor: pointer;
+  gap: 1em; min-height: 4em; padding: .75em 1em; cursor: pointer;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
 }
 .scenario-icon { color: var(--muted); }
@@ -49,7 +58,7 @@ fieldset, legend { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .scenario-text strong { font-weight: 600; }
 .scenario-text small { color: var(--muted); font-size: var(--text-sm); }
 .radio-marker { width: 16px; height: 16px; border: 1px solid var(--edge); border-radius: 50%; }
-.regular { min-height: 84px; }
+.regular { min-height: 5.25em; }
 .regular strong { font-size: var(--text-lg); }
 .regular .icon { width: 32px; height: 32px; }
 .scenario-row:hover { background: var(--hover); border-color: var(--edge); }
@@ -57,7 +66,7 @@ fieldset, legend { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .scenario-row:has(:checked) :is(.scenario-icon, strong) { color: var(--accent); }
 .scenario-row:has(:checked) .radio-marker { border: 5px solid var(--accent); background: var(--accent-ink); }
 
-.start-console { display: flex; flex-direction: column; gap: 16px; }
+.start-console { display: flex; flex-direction: column; gap: 1em; }
 .road-preview { flex: 1; position: relative; min-height: 176px; margin: 0 0 8px; }
 .road-preview img { position: absolute; width: 100%; height: 100%; object-fit: cover; border-radius: 14px; }
 .road-preview figcaption { position: absolute; inset-block-end: 12px; inset-inline-start: 12px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--caption); font-size: 13px; border-radius: 6px; }
@@ -65,22 +74,29 @@ fieldset, legend { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .destination-field, .transmission-picker { display: grid; grid-template-columns: 34% minmax(0, 1fr); gap: 16px 8px; align-items: center; font-size: var(--text-sm); }
 .destination-field small { display: block; color: var(--muted); margin-top: 4px; }
 select { color: var(--text); background: var(--surface); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 12px; min-width: 0; }
-.start-console select { min-height: 44px; font-size: var(--text-md); }
+.start-console select { min-height: 2.75em; font-size: var(--text-md); }
 .start-console select:hover { border-color: var(--text); }
 .transmission-picker legend { float: inline-start; }
 .segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--edge); border-radius: 8px; background: var(--well); }
 .segmented label { display: grid; cursor: pointer; position: relative; }
-.segmented span { display: grid; place-items: center; min-height: 44px; color: var(--muted); border-radius: 7px; }
+.segmented span { display: grid; place-items: center; min-height: calc(2.75 * var(--menu-size)); color: var(--muted); border-radius: 7px; }
 .segmented label:hover span { color: var(--text); }
 .segmented input:checked + span { background: var(--selected); color: var(--accent); font-weight: 600; }
-.start-button { margin-top: 8px; min-height: 52px; font-size: var(--text-md); }
+.start-button { margin-top: .5em; min-height: 3.25em; font-size: var(--text-md); }
 .start-button .icon { fill: currentColor; }
-.quick-keys { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 24px; gap: 16px 32px; flex-wrap: wrap; }
+.quick-keys { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 1.5em; gap: 1em 2em; flex-wrap: wrap; }
 .quick-keys .binding:nth-child(n + 5) { display: none; }
 .binding { gap: 8px; font-size: 13px; color: var(--muted); }
 .keys { gap: 4px; }
 kbd { display: inline-grid; place-items: center; min-width: 26px; min-height: 26px; padding: 0 8px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--text); background: var(--surface); font: inherit; font-weight: 600; font-size: 12px; }
 
+@media (min-width: 1400px) and (min-height: 870px) {
+  .launch-shell .binding, .road-preview figcaption { font-size: .8125em; }
+  .launch-shell kbd { font-size: inherit; min-height: 2em; min-width: 2em; }
+  .scenario-icon .icon { width: 1.5em; height: 1.5em; }
+  .regular .icon { width: 2em; height: 2em; }
+  .radio-marker { width: 1em; height: 1em; }
+}
 @media (max-height: 820px), (max-width: 1100px) {
   .site-header { min-height: 64px; }
   .launch-main { padding-block: 32px; gap: 24px 40px; }

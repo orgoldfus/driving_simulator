@@ -38,21 +38,26 @@ export function randomStream(seed: number) {
   }
 }
 
-export function batch(group: T.Group) {
+export function batch(group: T.Group, onBatch?: (mesh: T.Mesh<T.BufferGeometry, T.Material>, sources: T.Mesh[]) => void) {
   group.updateMatrixWorld(true)
-  const entries = new Map<T.Material, T.BufferGeometry[]>()
+  const entries = new Map<T.Material, T.Mesh[]>()
   group.traverse(object => {
     if (!(object instanceof T.Mesh) || Array.isArray(object.material)) return
-    const geometry = object.geometry.index ? object.geometry.toNonIndexed() : object.geometry.clone()
-    geometry.applyMatrix4(object.matrixWorld)
     const list = entries.get(object.material) ?? []
-    list.push(geometry)
+    list.push(object)
     entries.set(object.material, list)
   })
   group.clear()
-  for (const [surface, geometries] of entries) {
+  for (const [surface, sources] of entries) {
+    const geometries = sources.map(source => {
+      const geometry = source.geometry.index ? source.geometry.toNonIndexed() : source.geometry.clone()
+      return geometry.applyMatrix4(source.matrixWorld)
+    })
     const merged = mergeGeometries(geometries)
     for (const geometry of geometries) geometry.dispose()
-    if (merged) group.add(new T.Mesh(merged, surface))
+    if (!merged) continue
+    const mesh = new T.Mesh(merged, surface)
+    onBatch?.(mesh, sources)
+    group.add(mesh)
   }
 }

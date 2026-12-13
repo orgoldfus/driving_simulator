@@ -5,6 +5,7 @@ import { DT, Simulation } from '../sim/session'
 import type { SessionSpec, WorldSnapshot } from '../sim/types'
 import type { VehicleFactory } from '../sim/vehicle'
 import { createDrivingView } from '../view'
+import { landscapeGate } from '../ui/touch'
 import { icon } from '../ui/icons'
 import { controls, createHud, driveInterface, launcher, panel, type Panel } from '../ui/interface'
 import { strings, type Locale } from '../ui/locale'
@@ -84,9 +85,14 @@ export class DrivingApp {
   private readonly audio = new DrivingAudio()
   private readonly controls = new DriverControls((yaw, pitch) => this.view?.setLook(yaw, pitch))
 
+  private readonly touch = navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches
+  private readonly portrait?: MediaQueryList
+
   constructor(private readonly root: HTMLElement) {
     this.audio.setMuted(this.muted)
+    root.classList.toggle('touch', this.touch)
     this.showLauncher()
+    if (this.touch) this.portrait = landscapeGate(() => this.pause('paused'))
     root.addEventListener('click', this.click)
     root.addEventListener('change', this.change)
     window.addEventListener('keydown', this.keyDown)
@@ -118,7 +124,7 @@ export class DrivingApp {
     document.documentElement.lang = this.locale
     document.documentElement.dir = this.locale === 'he' ? 'rtl' : 'ltr'
     document.title = strings[this.locale].brand
-    this.root.innerHTML = launcher(this.locale, this.settings)
+    this.root.innerHTML = launcher(this.locale, this.settings, this.touch)
     this.syncTiming()
   }
 
@@ -202,10 +208,14 @@ export class DrivingApp {
         const snapshot: WorldSnapshot = this.simulation.snapshot
         this.currentSnapshot = this.lastSnapshot = snapshot
         this.closeDialog()
-        this.root.innerHTML = driveInterface(this.locale, spec, this.muted)
+        this.root.innerHTML = driveInterface(this.locale, spec, this.muted, this.touch)
         this.viewHost = this.root.querySelector<HTMLElement>('.view-host')!
         this.view = createDrivingView(this.viewHost, spec.transmission)
         this.hud = createHud(this.root, this.locale, spec)
+        if (this.touch) {
+          const screen = this.root.querySelector<HTMLElement>('.drive-screen')!
+          this.controls.bindTouch(screen, () => this.status === 'driving')
+        }
         this.controls.bindPointer(this.viewHost, () => this.status === 'driving')
         this.controls.center()
         this.audio.reset()
@@ -224,7 +234,7 @@ export class DrivingApp {
         console.error(error)
         this.disposeSession()
         this.status = 'error'
-        this.root.innerHTML = launcher(this.locale, this.settings)
+        this.root.innerHTML = launcher(this.locale, this.settings, this.touch)
         this.showPanel('error')
       }
     }))
@@ -357,6 +367,11 @@ export class DrivingApp {
 
   private resume() {
     if (!this.simulation || !this.viewHost) return
+    if (this.portrait?.matches) {
+      this.status = 'paused'
+      this.showPanel('paused')
+      return
+    }
     this.closeDialog()
     this.controls.clear()
     this.time = 0
@@ -428,7 +443,7 @@ export class DrivingApp {
 
   private showPanel(which: Panel, lostFocus = false) {
     this.closeDialog()
-    this.root.insertAdjacentHTML('beforeend', panel(this.locale, which, !!this.simulation, this.transmission, lostFocus))
+    this.root.insertAdjacentHTML('beforeend', panel(this.locale, which, !!this.simulation, this.transmission, lostFocus, this.touch))
     this.dialog = this.root.querySelector<HTMLDialogElement>('.session-dialog')!
     this.activePanel = which
     if (which === 'paused' || which === 'crashed') {
@@ -452,6 +467,11 @@ export class DrivingApp {
       if (this.activePanel === 'paused' || this.activePanel === 'controls') this.closeControls()
     })
     this.dialog.showModal()
+    if (this.portrait?.matches) {
+      const gate = document.querySelector<HTMLDialogElement>('.rotate-device')!
+      gate.close()
+      gate.showModal()
+    }
   }
 
   private closeDialog() {

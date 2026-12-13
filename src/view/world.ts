@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { outdoorFinish, streetGlass } from './surfaces'
+import { batchScenery, STREET_DETAIL } from './mirrors'
+import { apartmentGlass, outdoorFinish, streetGlass } from './surfaces'
 import { marina, updateMarina } from './marina'
 import { billboard } from './street-art'
 import { graffiti } from './graffiti'
@@ -94,11 +95,12 @@ const limestoneWalls = walls.slice(0, 4).map(surface => {
   return limestone
 })
 const windowGlass = material('#546771', 0.36)
-streetGlass(windowGlass)
+apartmentGlass(windowGlass)
 outdoorFinish(grass,'grass')
 for (const wall of walls) outdoorFinish(wall,'stucco')
 const litGlass = ['#ffc57c', '#ffe2a8', '#def0f6'].map(color =>
   new T.MeshStandardMaterial({ color: '#546771', roughness: .36, emissive: color, emissiveIntensity: 0 }))
+for (const pane of litGlass) apartmentGlass(pane)
 const windowTrim = material('#a49d90')
 const blind = material('#a1a6a0')
 blind.onBeforeCompile = shader => {
@@ -129,6 +131,34 @@ function branch(g: T.Object3D, from: T.Vector3, to: T.Vector3, radius: number) {
   mesh.quaternion.setFromUnitVectors(UP, offset.normalize())
 }
 
+// Fine sprays break up the solid crowns. One cutout texture and one material
+// keep all the sprays in a street tile in the same draw call.
+function leafSpray() {
+  const map = texture(256, 256, ctx => {
+    const random = randomStream(286)
+    for (let i = 0; i < 38; i++) {
+      const angle = random() * Math.PI * 2
+      const radius = Math.sqrt(random()) * 96
+      const x = 128 + Math.cos(angle) * radius
+      const y = 128 + Math.sin(angle) * radius
+      ctx.strokeStyle = '#505627'
+      ctx.beginPath()
+      ctx.moveTo(128, 128)
+      ctx.lineTo(x, y)
+      ctx.stroke()
+      for (let j = 0; j < 24; j++) {
+        ctx.fillStyle = ['#608233', '#89a644', '#a4b851', '#466535', '#668839'][Math.floor(random() * 5)]
+        ctx.beginPath()
+        ctx.ellipse(x + random() * 40 - 20, y + random() * 40 - 20,
+          4 + random() * 7, 3 + random() * 2, angle + random() * 3, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+  })
+  return new T.MeshStandardMaterial({ map, alphaTest: .37, side: T.DoubleSide, roughness: 1 })
+}
+const spray = leafSpray()
+
 function tree(g: T.Object3D, x: number, z: number, scale: number, random: () => number, palm = false) {
   const height = scale * (palm ? 7.5 : 3.75)
   place(g, flat, contactShade, x + scale * 1.22, .176, z + scale * 1.16, scale * 7.25, scale * 4.28, 1, -Math.PI / 4, -Math.PI / 2)
@@ -144,13 +174,22 @@ function tree(g: T.Object3D, x: number, z: number, scale: number, random: () => 
     return
   }
   place(g, cylinder, treeBark, x, .24 * scale, z, .167 * scale, .48 * scale, .167 * scale)
+  const twigs = randomStream(Math.floor(x * 283 + z * 7183))
   for (let i = 0; i < 7; i++) {
     const angle = (i + random() * .45) * Math.PI * 2 / 7
     const reach = (.8 + random() * .75) * scale
     const top = height + (.3 + random() * .8) * scale
     const end = new T.Vector3(x + Math.sin(angle) * reach, top, z + Math.cos(angle) * reach)
     branch(g, new T.Vector3(x, height * .57, z), end, .07 * scale)
-    place(g, crown, leaf[i % leaf.length], end.x, end.y, end.z, 1.12 * scale, (1.1 + random() * .4) * scale, 1.28 * scale, angle)
+    for (let j = 0; j < 5; j++) {
+      const yaw = angle + (twigs() - .5) * 2.7
+      const lift = j * .56 - .89
+      const span = (1.35 + twigs() * .84) * scale
+      const reach = (.98 - lift * lift * .25) * scale
+      place(g, flat, spray, end.x + Math.sin(yaw) * reach, end.y + lift * scale,
+        end.z + Math.cos(yaw) * reach, span, span, 1, yaw, -lift * .68, twigs() * 6)
+    }
+    place(g, crown, leaf[i % leaf.length], end.x, end.y, end.z, .98 * scale, (.96 + random() * .4) * scale, 1.07 * scale, angle)
     if (i % 2 === 0) place(g, crown, leaf[(i + 1) % leaf.length], end.x + .46 * Math.sin(angle) * scale,
       end.y + .73 * scale, end.z + .46 * Math.cos(angle) * scale, .75 * scale, .85 * scale, .79 * scale, angle)
   }
@@ -438,6 +477,8 @@ function building(g: T.Group, site: BuildingSite) {
         place(facade, box, windowTrim, shift, y, facadeZ + .024, balcony ? 1.55 : 1.12, balcony ? 1.79 : 1.31, .07)
         place(facade, box, glazing, shift, y, facadeZ + .067, balcony ? 1.38 : .99, balcony ? 1.65 : 1.18, .025)
         place(facade, box, windowTrim, shift, y, facadeZ + .091, .035, balcony ? 1.65 : 1.18, .025)
+        if (!balcony && character !== 'stone')
+          place(facade, box, windowTrim, shift, y - .65, facadeZ + .105, 1.23, .085, .24)
         if (character === 'stone' && face === 0 && story === 0) {
           place(facade, box, stone, shift, y + .76, facadeZ + .10, 1.4, .21, .18)
           place(facade, box, stone, shift, y - .69, facadeZ + .11, 1.3, .16, .23)
@@ -924,6 +965,31 @@ export function createNeighborhood(scene: T.Scene, road: T.Material) {
   const details = new T.Group()
   const world = new T.Group()
   const lightPools = new T.Group()
+  const halos = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+    uniforms: { brightness: { value: 0 } },
+    vertexShader: `
+      varying vec2 offset;
+      varying float strength;
+      void main() {
+        offset = uv * 2. - 1.;
+        vec4 center = modelViewMatrix * vec4(position, 1.);
+        strength = 1. - smoothstep(35., 110., -center.z);
+        center.xy += offset * 1.65;
+        center.z += .2;
+        gl_Position = projectionMatrix * center;
+      }`,
+    fragmentShader: `
+      varying vec2 offset;
+      varying float strength;
+      uniform float brightness;
+      void main() {
+        float d = length(offset);
+        float glow = exp(-d * 5.) * .45 + exp(-d * 18.) * 1.5;
+        gl_FragColor = vec4(1., .72, .39, glow * strength * brightness);
+        #include <colorspace_fragment>
+      }`,
+  })
   scene.add(ground, details, world)
   details.add(lightPools)
   const chunks = new Map<T.Group, Map<string, T.Group>>()
@@ -1166,6 +1232,9 @@ export function createNeighborhood(scene: T.Scene, road: T.Material) {
         break
       case 'streetlight':
         streetlight(world, x, z, yaw)
+        // Batching preserves the plane UVs. Expand its center in camera space.
+        place(tile(lightPools, x, z), flat, halos, x + Math.sin(yaw) * 1.48, 5.44,
+          z + Math.cos(yaw) * 1.48, .001, .001, 1)
         place(tile(lightPools, x, z), flat, streetGlow, x + Math.sin(yaw) * 3.3, .036,
           z + Math.cos(yaw) * 3.3, 9.3, 7.8, 1, yaw, -Math.PI / 2)
         break
@@ -1230,16 +1299,20 @@ export function createNeighborhood(scene: T.Scene, road: T.Material) {
   }
   batch(ground)
   details.remove(lightPools)
-  batch(details)
+  batch(details, mesh => {
+    if (mesh.material === tactilePip) mesh.layers.set(STREET_DETAIL)
+  })
   batch(world)
+  const fineDetail = new Set<T.Material>([spray, windowTrim, blind])
   for (const [layer, layerChunks] of chunks) {
     for (const chunk of layerChunks.values()) {
-      batch(chunk)
+      if (layer === world) batchScenery(chunk, fineDetail)
+      else batch(chunk)
       layer.add(chunk)
     }
   }
   world.traverse(object => {
-    if (object instanceof T.Mesh && !object.material.transparent) object.castShadow = true
+    if (object instanceof T.Mesh && !(object instanceof T.InstancedMesh) && !object.material.transparent) object.castShadow = true
   })
   details.add(lightPools)
   lightPools.visible = false
@@ -1249,7 +1322,8 @@ export function createNeighborhood(scene: T.Scene, road: T.Material) {
     lamp.emissiveIntensity = night * 2.3
     for (const glass of litGlass) glass.emissiveIntensity = night * .72
     lightPools.visible = night > .015
-    streetGlow.opacity = night * .23
+    halos.uniforms.brightness.value = night
+    streetGlow.opacity = night * .29
   }
   setNight(0)
   return { ground, details, signals, setNight, updateMarina }

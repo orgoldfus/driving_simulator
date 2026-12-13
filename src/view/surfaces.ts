@@ -59,3 +59,33 @@ export function streetGlass(surface: MeshStandardMaterial) {
       #include <opaque_fragment>`)
   }
 }
+
+// Box UVs survive street batching. Offset the curtains behind the pane so
+// their folds move relative to the frame when driving past a building.
+export function apartmentGlass(surface: MeshStandardMaterial) {
+  surface.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec2 paneUv;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\npaneUv = uv;')
+    shader.fragmentShader = 'varying vec2 paneUv;\n' + shader.fragmentShader
+      .replace('#include <opaque_fragment>', `
+        vec3 eye = normalize(vViewPosition);
+        vec3 ray = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
+        vec3 axis = inverseTransformDirection(normal, viewMatrix);
+        float facing = clamp(dot(eye, normal), 0., 1.);
+        vec2 behind = paneUv + vec2(dot(ray, cross(vec3(0.,1.,0.),axis)), ray.y)
+                     * .085 / max(.22, facing);
+        float curtain = smoothstep(.24, .31, abs(behind.x - .46));
+        float folds = .72 + .24 * sin(behind.x * 56.);
+        float frame = min(min(paneUv.x, 1. - paneUv.x), min(paneUv.y, 1. - paneUv.y));
+        float edge = smoothstep(.01, .09, frame);
+        float block = floor(atan(ray.x, ray.z) * 6.);
+        float roof = .08 + .34 * fract(sin(block * 19.13) * 31.7);
+        float sky = smoothstep(roof - .025, roof + .025, ray.y);
+        vec3 reflection = hemisphereLights[0].skyColor * (.024 + .22 * sky);
+        vec3 room = outgoingLight * mix(.56, folds * 1.45, curtain)
+                  * (.55 + .45 * smoothstep(.0, .48, 1. - behind.y));
+        outgoingLight = mix(room, reflection, .21 + .65 * pow(1. - facing, 3.))
+                      * (.48 + .52 * edge);
+        #include <opaque_fragment>`)
+  }
+}

@@ -4,9 +4,9 @@ import { BUS_STOPS } from '../content/districts';
 import { marinaLoop, cypressDrive, greenLoop, NEIGHBORHOOD, ringPoint, type Crossing } from '../content/neighborhood';
 import { angleBetween, angleDelta, approach, circleContact, clamp, distance, dot, DT, forward, minus, offset, project, randomStream, rectangleContact, right } from './geometry';
 import { matchRoad } from './roads';
-import { requiresStop, signalMode, signalPhase } from './signals';
+import { requiresStop, signalMode, signalsAt } from './signals';
 import { VEHICLE_LENGTH, VEHICLE_WIDTH } from './vehicle';
-import type { PedestrianSnapshot, PlayerSnapshot, Point, SessionSpec, TurnSignal, VehiclePose } from './types';
+import type { PedestrianSnapshot, PlayerSnapshot, Point, SessionSpec, SignalSnapshot, TurnSignal, VehiclePose } from './types';
 
 const COLORS = [
   '#b5b7b5', '#794446', '#536170', '#d2ccbb', '#455950', '#697585', '#a48c77',
@@ -427,10 +427,13 @@ export class TrafficSystem {
   private readonly cars: TrafficCar[] = [];
   private readonly walkers: CrossingWalker[] = [];
   private tick = 0;
+  private clearanceTicks = 0;
+  private currentSignals: SignalSnapshot[];
   private playerSignal?: TurnSignal;
   private readonly sidewalks: readonly SidewalkRoute[];
 
   constructor(private readonly spec: SessionSpec) {
+    this.currentSignals = signalsAt(0, signalMode(spec), spec.seed);
     this.sidewalks = sidewalkRoutes.filter(route => spec.mode === 'free' || route.mode === spec.mode);
     const random = randomStream(spec.seed ^ 0xc6cb95e1);
     const driverRandom = randomStream(spec.seed ^ 0x367ba2e1);
@@ -533,6 +536,10 @@ export class TrafficSystem {
     }
   }
 
+  get signals(): readonly SignalSnapshot[] {
+    return this.currentSignals;
+  }
+
   get vehicles(): VehiclePose[] {
     return this.cars.map(car => {
       const vehicle = pose(car);
@@ -566,6 +573,16 @@ export class TrafficSystem {
   step(tick: number, player: PlayerSnapshot, weather: string, signal?: TurnSignal): void {
     this.playerSignal = signal;
     this.tick = tick;
+    const nextSignals = signalsAt(tick - this.clearanceTicks, signalMode(this.spec), this.spec.seed);
+    // Extend all-red before the next approach gets red-amber. A turning
+    // vehicle may still be between the west stop line and the far curb.
+    if (this.currentSignals.every(s => s.phase === 'red') &&
+        nextSignals.some(s => s.phase === 'redAmber') &&
+        (inMarketJunction(player) || this.cars.some(car => inMarketJunction(pose(car))))) {
+      this.clearanceTicks++;
+    } else {
+      this.currentSignals = nextSignals;
+    }
     if (tick % 3 === 0 || tick === 1) {
       const vehicles = this.cars.map(pose);
       for (let index = 0; index < this.cars.length; index++) {
@@ -810,8 +827,10 @@ export class TrafficSystem {
         target = Math.min(target, stoppingTarget(sense.ahead - 2.7, grip));
       }
       if (control.kind === 'signal') {
-        const phase = signalPhase(control.id, tick, signalMode(this.spec), this.spec.seed);
-        const canStopOnAmber = car.speed ** 2 / (2 * grip) + 4 < sense.ahead;
+        const phase = this.currentSignals.find(s => s.id === control.id)!.phase;
+        // A queued car may already be closer than the usual braking
+        // margin. Measure available space from its bumper so it stays put.
+        const canStopOnAmber = car.speed ** 2 / (2 * grip) + car.speed * .25 <= sense.ahead - VEHICLE_LENGTH / 2;
         if (requiresStop(phase) || phase === 'amber' && canStopOnAmber) {
           target = Math.min(target, stoppingTarget(sense.ahead - 2.7, grip));
         }
@@ -887,6 +906,12 @@ export class TrafficSystem {
     }
     return target;
   }
+}
+
+// Market is a T junction. Include the west entry beyond its setback
+// crosswalk and allow a rear bumper to clear the 8 m wide cross street.
+function inMarketJunction({ x, z }: Point): boolean {
+  return x > 91 && x < 109 && Math.abs(z) < (x < 99 ? 4 : 4 + VEHICLE_LENGTH / 2);
 }
 
 function stoppingTarget(gap: number, grip: number): number {

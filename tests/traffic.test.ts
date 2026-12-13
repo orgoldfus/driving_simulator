@@ -223,3 +223,34 @@ test('drivers signal in advance and steer toward their indicated turn', () => {
   }
   assert.deepEqual(seen, new Set(['left','right']));
 });
+
+test('Market holds all approaches red until the last car turning from the west clears', () => {
+  const traffic = new TrafficSystem({ mode: 'free', drill: 'traffic', transmission: 'automatic', seed: 31 });
+  let held = false;
+  let released = false;
+  for (let tick = 1; tick <= 12 * 60; tick++) {
+    traffic.step(tick, distantLearner, 'dry');
+    if (tick < 7 * 60) continue; // Scheduled start of north/south green.
+    const turning = traffic.vehicles.find(car => car.id === 'market-cross-1')!;
+    const queue = traffic.vehicles.find(car => car.id === 'market-queue')!;
+    if (turning.z + VEHICLE_LENGTH / 2 > -4) {
+      assert(traffic.signals.every(s => s.phase === 'red'));
+      assert(queue.z < -8.8);
+      held = true;
+    } else if (traffic.signals.find(s => s.id === 'market-north-signal')!.phase === 'green') {
+      released ||= queue.speed > 1;
+    }
+  }
+  assert(held && released);
+});
+
+test('a car queued at the Market west line does not launch on amber', () => {
+  const traffic = new TrafficSystem({ mode: 'free', drill: 'traffic', transmission: 'automatic', seed: 22 });
+  for (let tick = 1; tick <= 19 * 60; tick++) {
+    traffic.step(tick, distantLearner, 'dry');
+    if (tick < 11 * 60) continue;
+    const car = traffic.vehicles.find(car => car.id === 'market-cross-1')!;
+    assert(car.x + VEHICLE_LENGTH / 2 <= 91);
+    assert(car.speed < .1);
+  }
+});

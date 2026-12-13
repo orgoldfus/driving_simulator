@@ -331,7 +331,7 @@ export function createVehicle(color: string, id = '', parked = false) {
       model.add(signal)
       indicators.push({side,mesh:signal.children[0] as T.Mesh<T.BufferGeometry,T.Material>})
     }
-    if (beam) place(model, flat, beam, side * .61, .037, -5.8, 2.1, 8.6, 1, -Math.PI / 2)
+    if (beam) place(model, flat, beam, side * .61, .037, -5.8, 2.1, 8.6, 1, 0, -Math.PI / 2)
   }
   place(staticBody, rounded, rubber, 0, .566, -2.056, .59, .166, .059)
   const plate = licensePlate(id)

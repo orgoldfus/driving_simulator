@@ -7,7 +7,6 @@ import { createConditionTimeline } from './conditions';
 import { DT, circleContact, distance, dot, forward, minus, randomStream, rectangleContact, type Body } from './geometry';
 import { isPaved, matchRoad, Navigator } from './roads';
 import { RuleBook, type Emit } from './rules';
-import { signalMode, signalsAt } from './signals';
 import { TrafficSystem } from './traffic';
 import type { DriveEvent, DriverInput, PlayerSnapshot, SessionSpec, TickResult, TurnSignal, VehiclePose, WorldSnapshot } from './types';
 import { VEHICLE_LENGTH, VEHICLE_WIDTH, type LearnerVehicle, type VehicleFactory } from './vehicle';
@@ -89,7 +88,7 @@ export class Simulation {
     this.match = matchRoad(this.player.state);
     this.current = {
       tick: 0, player: this.player.state, vehicles: this.traffic.vehicles, pedestrians: this.traffic.pedestrians,
-      signals: signalsAt(0, signalMode(spec), spec.seed), weather: conditions.rain >= .36 ? 'rain' : 'dry', conditions,
+      signals: this.traffic.signals, weather: conditions.rain >= .36 ? 'rain' : 'dry', conditions,
       limit: this.match.road.limit, turnSignal: null,
       navigation: this.navigator.update(this.player.state, this.match, 0).guidance, crashed: false,
     };
@@ -112,10 +111,10 @@ export class Simulation {
         actorId: 'player', type, ...(featureId ? { featureId } : {}), ...(evidence ? { evidence } : {}),
       });
     };
-    const signals = signalsAt(tick, signalMode(this.spec), this.spec.seed);
     const conditions = this.conditionsAt(tick);
     const weather = conditions.rain >= .36 ? 'rain' : 'dry';
     this.traffic.step(tick, previous.player, weather, previous.turnSignal?.direction);
+    const signals = this.traffic.signals;
     const vehicles = this.traffic.vehicles;
     const pedestrians = this.traffic.pedestrians;
 

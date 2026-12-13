@@ -34,7 +34,8 @@ function drive(mode: SessionSpec['mode'] = 'free') {
 test('left turn observes camera yaw independently of signal and accepts a correctly blinking signal', () => {
   for (const timing of ['before', 'after', 'none']) {
     const d = drive();
-    d.at(-86.2, 11, 0);
+    for (let i = 0; i < 12; i++)
+      d.at(-86.2, 11, 0, { yaw: timing === 'none' ? -.7 : .7, signal: timing === 'before' ? 'left' : undefined });
     d.at(-86.2, 4, -.2, { yaw: timing === 'none' ? -.7 : .7, signal: timing === 'before' ? 'left' : undefined });
     d.at(-88, 0, -.9, { signal: timing === 'after' ? 'left' : undefined });
     d.at(-98, -1.8, -Math.PI / 2);
@@ -46,11 +47,11 @@ test('left turn observes camera yaw independently of signal and accepts a correc
 
 test('roundabout checks glances on entry and signal on exit, once per passage', () => {
   const d = drive();
-  d.at(1.8, 19, 0, { yaw: -.8 });
+  for (let i = 0; i < 6; i++) d.at(1.8, 19, 0, { yaw: -.8 });
   d.at(1.8, 16);
   d.at(1.8, 15, 0, { event: 'failedYield', featureId: 'olive-south-yield' });
   assert.deepEqual(d.results().roundabout, [false]);
-  d.at(4, 12, 1.3);
+  for (let i = 0; i < 12; i++) d.at(4, 12, 1.3, { signal: 'right' });
   d.at(12, 4, .85, { signal: 'right' });
   d.at(18, 1.8, 1.5);
   d.at(21, 1.8, 1.5);
@@ -71,6 +72,7 @@ test('lane shift flags an occupied gap even when blocked before crossing, in bot
     }
     assert.deepEqual(d.results().lane, [false]);
     assert.deepEqual(d.kinds(), ['occupiedLane', 'missingRight', 'noRight']);
+    for (let i = 0; i < 12; i++) d.at(300, -112 + sign * 5.25, heading, { signal: 'left', yaw: -.7 });
     for (const z of [5.25, 4.6, 3.1, 1.75]) d.at(300, -112 + sign * z, heading, { signal: 'left', yaw: -.7 });
     assert.deepEqual(d.results().lane, [false, true]);
     assert.deepEqual(d.results().indication, [false, true]);
@@ -162,6 +164,7 @@ test('replay takeover forgets old results but retains the glance and first turn 
   const d = drive();
   d.at(-86.2, 30);
   d.at(-86.2, 11, 0, { event: 'speeding', yaw: .7 });
+  for (let i = 0; i < 12; i++) d.at(-86.2, 10, 0, { yaw: .7, signal: 'left' });
   d.at(-86.2, 6, -.2, { signal: 'left' });
   assert.deepEqual(d.results().speed, [false]);
   d.assessment.branch();
@@ -177,6 +180,7 @@ test('replay takeover forgets old results but retains the glance and first turn 
 test('clockwise roundabout travel is flagged once while the normal circulating direction is accepted', () => {
   for (const sign of [-1, 1]) {
     const d = drive();
+    for (let i = 0; i < 6; i++) d.at(1.8, 19, 0, { yaw: -.7 });
     for (let tick = 0; tick < 80; tick++) {
       const angle = sign * tick / 150;
       d.at(Math.sin(angle) * 12.5, Math.cos(angle) * 12.5, sign * Math.PI / 2 - angle, { yaw: -.7 });
@@ -233,5 +237,66 @@ test('stopping on approach counts even when accelerating again before entry', ()
   const d = drive();
   for (let z = 174; z >= 148; z--) d.at(1.8, z, 0, { speed: z === 163 ? 0 : 9 });
   assert.deepEqual(d.kinds(), []);
+  assert.deepEqual(d.results().crossing, [true]);
+});
+
+test('early slowing earns credit but a brief burst followed by returning to cruising speed does not', () => {
+  for (const early of [true, false]) {
+    const d = drive();
+    for (let z = 194; z >= 148; z--) {
+      const fast = early ? z > 180 : z === 170;
+      d.at(1.8, z, 0, { speed: (fast ? 40 : 30) / 3.6 });
+    }
+    assert.deepEqual(d.results().crossing, [early]);
+    assert.deepEqual(d.kinds(), early ? [] : ['noSlowdown']);
+  }
+});
+
+test('repeated subsecond gaps cannot be hidden by brief recovery, but a resolved cut-in expires', () => {
+  for (const repeated of [true, false]) {
+    const d = drive();
+    for (let i = 0; i < 360; i++) {
+      const gap = repeated ? 1 + .05 * Math.sin((i + .5) * Math.PI / 50) : i < 40 || i >= 320 ? .85 : 2;
+      d.at(1.8, 69, 0, { speed: 8, vehicles: [{ ...base.player, id: 'leader', x: 1.8,
+        z: 69 - 4.11 - 8 * gap, heading: 0, speed: 8 }] });
+    }
+    assert.deepEqual(d.results().following, [!repeated]);
+    assert.deepEqual(d.kinds(), repeated ? ['shortGap'] : []);
+  }
+});
+
+test('an aborted correction beside a car is safe until the vehicle footprint enters its lane', () => {
+  for (const sign of [-1, 1]) for (const encroach of [false, true]) {
+    const d = drive();
+    const heading = sign * Math.PI / 2;
+    const vehicles = [{ ...base.player, id: 'parallel', x: 300, z: -112 + sign * 5.25, heading }];
+    for (const z of [1.75, 2.4, 2.55, 2.4, 1.75])
+      d.at(300, -112 + sign * z, heading + (encroach && z === 2.55 ? .1 : 0), { vehicles, signal: 'right' });
+    assert.deepEqual(d.kinds(), encroach ? ['occupiedLane'] : []);
+    assert.equal(d.results().indication, undefined);
+    assert.equal(d.results().observation, undefined);
+  }
+});
+
+test('turn onset requires advance signaling and a sustained recent glance', () => {
+  for (const [lead, glance, wait, expected] of [
+    [12, 6, 0, []], [0, 6, 0, ['lateSignal']], [11, 6, 0, ['lateSignal']],
+    [12, 1, 0, ['noRight']], [12, 6, 241, ['noRight']],
+  ] as const) {
+    const d = drive();
+    for (let i = 12 + wait; i > 0; i--)
+      d.at(-86.2, 10, 0, { signal: i <= lead ? 'left' : undefined, yaw: i > wait && i <= wait + glance ? .8 : 0 });
+    d.at(-86.2, 4, -.2, { signal: 'left' });
+    d.at(-88, 0, -.9);
+    d.at(-98, -1.8, -Math.PI / 2);
+    assert.deepEqual(d.kinds(), expected);
+  }
+});
+
+test('starting from rest inside the approach can establish a sustained cruising speed before braking', () => {
+  const d = drive();
+  d.at(1.8, 188, 0, { speed: 0 });
+  for (let i = 0; i < 60; i++) d.at(1.8, 175 - i / 6, 0, { speed: 10 });
+  for (let i = 165; i > 148; i--) d.at(1.8, i, 0, { speed: 8 });
   assert.deepEqual(d.results().crossing, [true]);
 });

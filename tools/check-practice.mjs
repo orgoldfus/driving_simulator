@@ -10,7 +10,14 @@ try {
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
   const action = name => page.locator('[data-action="' + name + '"]:visible').first().click()
-  const status = target => page.waitForFunction(t => window.driveDiagnostics().status === t, target, {timeout:60000})
+  const status = async target => {
+    try {
+      await page.waitForFunction(t => window.driveDiagnostics().status === t, target, {timeout:60000})
+    } catch (error) {
+      console.error('Waiting for', target, await page.evaluate(() => window.driveDiagnostics()), errors)
+      throw error
+    }
+  }
   const choice = key => page.locator('label:has([name=scenario][value=' + key + '])').click()
   const snapshot = async name => {
     if (process.env.CAPTURE_DIR) await page.screenshot({path:process.env.CAPTURE_DIR + '/' + name + '.png'})

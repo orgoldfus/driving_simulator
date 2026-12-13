@@ -175,6 +175,16 @@ test('walkers wait for a reversing learner and take a sustained gap after the le
   assert.equal(walker().state, 'waitingToCross');
   for (let i = 0; i < 10; i++) traffic.step(++tick, player, 'dry');
   assert.equal(walker().state, 'crossing');
+  assert.equal(walker().blockedByPlayer, false);
+  // Move the learner into the walker's path, then clear it.
+  player.z = 148;
+  for (let i = 0; i < 400 && !walker().blockedByPlayer; i++) traffic.step(++tick, player, 'dry');
+  assert.equal(walker().blockedByPlayer, true);
+  assert.equal(walker().speed, 0);
+  player.z = 141;
+  traffic.step(++tick, player, 'dry');
+  assert.equal(walker().blockedByPlayer, false);
+  assert(walker().speed > 0);
 });
 
 test('every marked crossing sees a pedestrian in regular traffic', () => {

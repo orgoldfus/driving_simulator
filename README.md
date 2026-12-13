@@ -44,7 +44,13 @@ The summary lists detected mistakes separately from missed maneuvers. Expand an 
 
 **Progress** stores up to 500 results in this browser. Each exercise compares the latest 20 attempts with the preceding 20. Each skill compares opportunities, so one long drive can contribute several observations. The denominators show how many were actually measured. Skipped and unfinished attempts do not enter history.
 
-These are simulator measurements. A camera glance means a turn of about 26° or more in the last four seconds and cannot establish what the driver saw. Lane-change checks apply to the two multilane boulevards. Uncontrolled junction checks use perpendicular approaches with identifiable incoming traffic. The short-gap detector measures a bumper gap under one second sustained for a second above 3 m/s. At marked crossings, even empty ones, entering above 25 km/h without reducing speed by at least 5 km/h triggers a finding. This compares the highest observed approach speed within 30 m of the crossing center (at least 10 m of bumper clearance) with speed at the near edge. Slowing below 2 m/s within the last 15 m also counts, even if the driver accelerates again. The occupied crossing alert uses half a second of pedestrian conflict and a modeled braking requirement above 4 m/s². Speed and contact results use 100 m stretches, including partial stretches of at least 15 m or those with a detected issue. The thresholds are practice heuristics. A clear result only means that the implemented detectors found no mistakes.
+These are simulator measurements. A clear result means the implemented checks found no mistakes. The [verification guide](docs/verification/README.md#assessment-regressions) lists the tests, sources and limits behind each check.
+
+- **At junctions**, a full stop and giving way are separate decisions. Amber is assessed using the stopping room when green changes to amber, with more room needed in rain.
+- **At crossings**, slow down even when the crossing looks empty. On the two-lane approach, slow with traffic in the next lane and stop if it stops before the crossing. Check for people approaching your path before moving again.
+- **While following**, repeated gaps under one second count even when interrupted by brief recoveries. In rain, a sustained gap under 1.5 seconds also prompts coaching.
+- **Before maneuvering**, signal in advance. A camera glance counts after about 26° for at least 0.1 seconds within the previous four seconds. It cannot establish what you saw. Lane-change checks apply to the two multilane boulevards.
+- **In review**, coaching reminders appear after other findings. Speed and contact results use 100 m stretches, including partial stretches of at least 15 m or those with a detected issue.
 
 The launcher offers English and Hebrew and remembers language, transmission, feedback, traffic and attempt settings. Minor bumps let you back away and continue. Neighborhood and traffic volumes are fictional.
 

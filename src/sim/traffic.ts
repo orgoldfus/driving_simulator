@@ -238,6 +238,7 @@ interface CrossingWalker {
   across: number;
   pace: number;
   crossingSpeed: number;
+  blockedByPlayer?: boolean;
   lookTicks: number;
   startTick: number;
   color: string;
@@ -550,12 +551,13 @@ export class TrafficSystem {
   }
 
   get pedestrians(): PedestrianSnapshot[] {
-    const crossings = this.walkers.map(walker => {
+    const crossings: PedestrianSnapshot[] = this.walkers.map(walker => {
       const { state } = walker;
       const point = walkerPoint(walker);
       const resting = state === 'waitingToCross' || state === 'clear' || this.tick < walker.startTick;
       const speed = resting ? 0 : state === 'crossing' ? walker.crossingSpeed : walker.pace;
-      return { id: walker.id, ...point, color: walker.color, speed, heading: walker.heading, state };
+      return { id: walker.id, ...point, color: walker.color, speed, heading: walker.heading, state,
+        blockedByPlayer: walker.blockedByPlayer };
     });
     return crossings.concat(this.sidewalks.map(route => sidewalkPedestrian(route, this.tick)),
       this.spec.mode === 'free' ? sidewalkGatherings : []);
@@ -636,6 +638,7 @@ export class TrafficSystem {
     }
 
     for (const walker of this.walkers) {
+      walker.blockedByPlayer = false;
       if (tick >= walker.startTick) this.stepWalker(walker, tick, player, bodies);
       const facing = walker.state === 'crossing' || walker.state === 'waitingToCross'
         ? walker.crossing.heading - walker.side * Math.PI / 2
@@ -687,6 +690,7 @@ export class TrafficSystem {
     const next = walker.across + walker.crossingSpeed * DT;
     if (distance(player, walker.crossing) < 10 &&
         circleContact({ ...player, ...VEHICLE_FOOTPRINT }, walkerPoint(walker, next), .48)) {
+      walker.blockedByPlayer = true;
       walker.crossingSpeed = 0;
       return;
     }

@@ -68,6 +68,7 @@ export type PedestrianState = 'walkingAlong' | 'approachingCurb' | 'waitingToCro
 
 export interface PedestrianSnapshot extends Pose {
   state: PedestrianState;
+  blockedByPlayer?: boolean;
   speed: number;
   color: string;
 }
@@ -102,7 +103,7 @@ export interface WorldSnapshot {
   tick: number;
 }
 
-export type DriveEventType = 'redLight' | 'missedStop' | 'speeding' | 'wrongWay' | 'failedYield' | 'minorContact' | 'crash' | 'arrived' | 'parked';
+export type DriveEventType = 'redLight' | 'avoidableAmber' | 'crossingStop' | 'crossingSlow' | 'missedStop' | 'speeding' | 'wrongWay' | 'failedYield' | 'minorContact' | 'crash' | 'arrived' | 'parked';
 
 export interface DriveEvent {
   id: string;

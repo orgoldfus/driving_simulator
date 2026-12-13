@@ -1,8 +1,8 @@
 import { NEIGHBORHOOD, type Junction } from '../content/neighborhood';
 import { angleDelta, distance, dot, forward, minus, offset, right } from './geometry';
-import { decisionPoints, enteredLine } from './rules';
+import { decisionPoints, enteredLine, pedestrianConflict } from './rules';
 import type { DriveEvent, PlayerSnapshot, SessionSpec, TurnSignal, WorldSnapshot } from './types';
-import { VEHICLE_LENGTH } from './vehicle';
+import { VEHICLE_LENGTH, VEHICLE_WIDTH } from './vehicle';
 
 export const skillLabels = {
   speed: { en: 'Speed limit', he: 'מהירות מותרת' },
@@ -20,6 +20,9 @@ export const skillLabels = {
 };
 
 export const labels = {
+  avoidableAmber: { en: 'Entered on amber with room to stop', he: 'חציית הקו באור צהוב כשהיה מקום לעצור' },
+  crossingStop: { en: 'Did not stop beside a vehicle stopped at the crossing', he: 'לא עצרת לצד רכב שעצר לפני מעבר החצייה' },
+  crossingSlow: { en: 'Did not slow with traffic at the crossing', he: 'לא האטת לצד רכב שהאט לפני מעבר החצייה' },
   redLight: { en: 'Crossed the line on red', he: 'חציית הקו באור אדום' },
   missedStop: { en: 'No full stop at the stop line', he: 'לא זוהתה עצירה מלאה בקו העצירה' },
   speeding: { en: 'Exceeded the speed limit', he: 'חריגה מהמהירות המותרת' },
@@ -35,7 +38,8 @@ export const labels = {
   noRight: { en: 'No recent right camera glance', he: 'לא זוהה מבט ימינה במצלמה לאחרונה' },
   missingLeft: { en: 'No left signal for the maneuver', he: 'לא זוהה איתות שמאלה בתמרון' },
   missingRight: { en: 'No right signal for the maneuver', he: 'לא זוהה איתות ימינה בתמרון' },
-  lateSignal: { en: 'Signaled after starting the maneuver', he: 'האיתות החל לאחר תחילת התמרון' },
+  lateSignal: { en: 'Signaled too late for the maneuver', he: 'האיתות החל מאוחר מדי' },
+  wetGap: { en: 'Leave extra following distance in rain', he: 'יש להגדיל את מרחק הנסיעה בגשם' },
   shortGap: { en: 'Followed at under one second', he: 'נסיעה במרווח של פחות משנייה' },
   occupiedLane: { en: 'Moved into an occupied lane gap', he: 'מעבר נתיב ללא מרווח פנוי' },
   wrongCircle: { en: 'Drove against roundabout traffic', he: 'נסיעה נגד כיוון התנועה במעגל' },
@@ -44,10 +48,16 @@ export const labels = {
 
 export type Skill = keyof typeof skillLabels;
 export type Kind = keyof typeof labels;
+
+// In review, surface concrete conflicts before reminders about control timing.
+export function coaching(kind: Kind): boolean {
+  return kind === 'noLeft' || kind === 'noRight' || kind === 'lateSignal' || kind === 'wetGap';
+}
+
 export type Finding = { tick: number; kind: Kind; skill: Skill };
 type Results = Partial<Record<Skill, boolean[]>>;
-type Onset = { tick: number; signal?: TurnSignal };
-type Turn = { junction: Junction; heading: number; onset?: Onset; committed: boolean; checkRight: boolean };
+type Onset = { tick: number; advance: boolean; signal?: TurnSignal };
+type Turn = { junction: Junction; heading: number; onset?: Onset; committed: boolean; signedStop?: boolean; checkRight: boolean };
 
 const [circle] = NEIGHBORHOOD.junctions;
 const boulevards = NEIGHBORHOOD.roads.filter(road => road.lanesPerDirection === 2);
@@ -67,6 +77,10 @@ export class Assessment {
   private readonly glanced = { left: -Infinity, right: -Infinity };
   private readonly signaled = { left: -Infinity, right: -Infinity };
   private signal?: TurnSignal;
+  private signalTicks = 0;
+  private readonly looking = { left: 0, right: 0 };
+  private readonly observedAmber = new Set<string>();
+  private previousSignals?: WorldSnapshot['signals'];
   private meters = 0;
   private overspeed = false;
   private takeoverGrace = 0;
@@ -78,8 +92,9 @@ export class Assessment {
   private exit?: Onset;
   private failedCircle = false;
   private failedJunction = false;
-  private crossing?: { id: string; peakKmh?: number; slowed?: boolean; activeTicks: number; failed: boolean };
-  private following?: { id: string; ticks: number; closeTicks: number; failed: boolean };
+  private crossing?: { id: string; initialKmh?: number; cruise: number[]; slowed?: boolean; activeTicks: number; failed: boolean };
+  private lastCrossing?: { id: string; index: number };
+  private following?: { id: string; ticks: number; closeTicks: number[]; wetTicks: number; failed: boolean };
   private lane?: { outer: boolean; onset?: Onset; occupied: boolean };
   private opposingTicks = 0;
 
@@ -96,6 +111,7 @@ export class Assessment {
     this.takeoverGrace = this.overspeed ? 60 : 0;
     this.overspeed = this.contact = this.parkingContact = false;
     this.failedCircle = this.failedJunction = false;
+    this.lastCrossing = undefined;
     this.following = this.crossing = undefined;
     if (this.lane) this.lane.occupied = false;
   }
@@ -127,9 +143,19 @@ export class Assessment {
     const { player, tick, turnSignal } = snapshot;
     this.findings = [];
     this.tick = tick;
-    if (yaw > .45) this.glanced.right = tick;
-    if (yaw < -.45) this.glanced.left = tick;
+    this.looking.left = yaw < -.45 ? this.looking.left + 1 : 0;
+    this.looking.right = yaw > .45 ? this.looking.right + 1 : 0;
+    if (this.looking.left >= 6) this.glanced.left = tick;
+    if (this.looking.right >= 6) this.glanced.right = tick;
+    if (turnSignal?.direction !== this.signal) this.signalTicks = 0;
     this.signal = turnSignal?.direction;
+    if (this.signal) this.signalTicks++;
+    for (const signal of snapshot.signals) {
+      if (signal.phase !== 'amber') this.observedAmber.delete(signal.id);
+      else if (this.previousSignals?.some(s => s.id === signal.id && s.phase === 'green'))
+        this.observedAmber.add(signal.id);
+    }
+    this.previousSignals = snapshot.signals;
     if (this.signal) this.signaled[this.signal] = tick;
     const old = this.previous ?? player;
     this.meters += distance(old, player);
@@ -150,15 +176,21 @@ export class Assessment {
       this.overspeed = this.contact = false;
     }
     if (!snapshot.crashed) {
+      let crossedStop = false;
       for (const c of NEIGHBORHOOD.controls) {
         if (c.kind === 'yield' || distance(c.line, player) > 5) continue;
-        if (enteredLine(old, player, c.line, c.heading, c.laneWidth) &&
-          !events.some(e => e.featureId === c.id && (e.type === 'missedStop' || e.type === 'redLight'))) {
-          this.assess(c.kind === 'signal' ? 'signals' : 'stops');
+        if (!enteredLine(old, player, c.line, c.heading, c.laneWidth)) continue;
+        if (c.kind === 'stop') {
+          crossedStop = true;
+          if (!events.some(e => e.featureId === c.id && e.type === 'missedStop')) this.assess('stops');
+        } else {
+          const phase = snapshot.signals.find(s => s.id === c.id)?.phase;
+          if ((phase === 'green' || phase === 'amber' && this.observedAmber.has(c.id)) &&
+              !events.some(e => e.featureId === c.id && e.type === 'avoidableAmber')) this.assess('signals');
         }
       }
       this.checkCrossing(snapshot, old);
-      this.checkJunction(player);
+      this.checkJunction(player, crossedStop);
       this.checkCircle(player);
       this.checkFollowing(snapshot);
     }
@@ -166,7 +198,7 @@ export class Assessment {
     return this.findings;
   }
 
-  private event({ type, featureId }: DriveEvent) {
+  private event({ type, featureId, evidence }: DriveEvent) {
     switch (type) {
       case 'speeding':
         this.takeoverGrace = 0;
@@ -184,13 +216,19 @@ export class Assessment {
         this.parkingContact = false;
         break;
       case 'missedStop': this.assess('stops', type); break;
+      case 'avoidableAmber':
       case 'redLight': this.assess('signals', type); break;
       case 'wrongWay': this.assess('lane', type); break;
+      case 'crossingStop':
+      case 'crossingSlow':
       case 'failedYield':
         if (featureId && crossingIds.has(featureId)) {
           if (this.crossing?.id === featureId) this.crossing.failed = true;
-          else record(this.completed, 'crossing', false);
-          this.warn('crossing', 'pedestrianYield');
+          else if (evidence?.blocking && featureId === this.lastCrossing?.id && this.completed.crossing) {
+            // The near edge and a later obstruction belong to one encounter.
+            this.completed.crossing[this.lastCrossing.index] = false;
+          } else if (!this.findings.some(f => f.skill === 'crossing')) record(this.completed, 'crossing', false);
+          this.warn('crossing', type === 'failedYield' ? 'pedestrianYield' : type);
         } else if (featureId?.endsWith('-yield')) {
           this.failedCircle = true;
           this.warn('roundabout', 'circleYield');
@@ -207,15 +245,15 @@ export class Assessment {
   }
 
   private onset(): Onset {
-    return { tick: this.tick, signal: this.signal };
+    return { tick: this.tick, signal: this.signal, advance: this.signalTicks > 12 };
   }
 
   private indicator(side: TurnSignal, start: Onset) {
-    this.assess('indication', start.signal === side ? undefined :
-      this.signaled[side] > start.tick ? 'lateSignal' : side === 'left' ? 'missingLeft' : 'missingRight');
+    this.assess('indication', start.signal === side && start.advance ? undefined :
+      this.signaled[side] >= start.tick ? 'lateSignal' : side === 'left' ? 'missingLeft' : 'missingRight');
   }
 
-  private checkJunction(p: PlayerSnapshot) {
+  private checkJunction(p: PlayerSnapshot, crossedStop: boolean) {
     if (!this.turn && p.signedSpeed > 0) {
       const point = decisionPoints.find(({ junction: j }) =>
         distance(j, p) < j.radius + 5 && dot(minus(j, p), forward(p.heading)) > 4);
@@ -226,6 +264,7 @@ export class Assessment {
     }
     const turn = this.turn;
     if (!turn) return;
+    if (crossedStop) turn.signedStop = true;
     const { junction, heading } = turn;
     const delta = angleDelta(p.heading, heading);
     if (!turn.onset && Math.abs(delta) > .15) turn.onset = this.onset();
@@ -239,7 +278,7 @@ export class Assessment {
     if (!turn.committed && depth > 0 && distance(junction, p) < junction.radius + 6) return;
     if (turn.committed && p.signedSpeed > 0) {
       if (turn.onset && Math.abs(delta) > .7) this.indicator(delta > 0 ? 'right' : 'left', turn.onset);
-      if (turn.checkRight || this.failedJunction) {
+      if (turn.signedStop || turn.checkRight || this.failedJunction) {
         record(this.completed, 'junction', !this.failedJunction);
         this.failedJunction = false;
       }
@@ -275,37 +314,47 @@ export class Assessment {
   private checkCrossing({ player: p, pedestrians }: WorldSnapshot, old: PlayerSnapshot) {
     if (this.crossing) {
       const crossing = NEIGHBORHOOD.crossings.find(c => c.id === this.crossing!.id)!;
-      if (distance(p, crossing) > 32) {
+      if (distance(p, crossing) > 47) {
         if (this.crossing.failed) record(this.completed, 'crossing', false);
         this.crossing = undefined;
       }
     }
     for (const c of NEIGHBORHOOD.crossings) {
-      if (distance(p, c) > 30 || Math.abs(Math.cos(c.heading - p.heading)) < .8) continue;
+      const range = distance(p, c);
+      if (this.lastCrossing?.id === c.id && range > 12) this.lastCrossing = undefined;
+      if (range > 45 || Math.abs(Math.cos(c.heading - p.heading)) < .8) continue;
       const heading = Math.cos(c.heading - p.heading) > 0 ? c.heading : c.heading + Math.PI;
       const curb = offset(c, heading, -c.length / 2);
       const gap = dot(minus(curb, p), forward(heading)) - VEHICLE_LENGTH / 2;
       if (this.crossing?.id === c.id && enteredLine(old, p, curb, heading, c.width)) {
         // Compare at the near edge, so braking on the stripes doesn't count.
         const kmh = p.speed * 3.6;
-        const peak = this.crossing.peakKmh;
-        if (!this.crossing.failed && !this.crossing.slowed && peak !== undefined && kmh > 25 && peak - kmh < 5) {
+        const initial = this.crossing.initialKmh;
+        if (!this.crossing.failed && !this.crossing.slowed && initial !== undefined && kmh > 25 && initial - kmh < 5) {
           this.warn('crossing', 'noSlowdown');
           this.crossing.failed = true;
         }
+        this.lastCrossing = { id: c.id, index: this.completed.crossing?.length ?? 0 };
         record(this.completed, 'crossing', !this.crossing.failed);
         this.crossing = undefined;
         continue;
       }
       if (gap <= 0 || Math.abs(dot(minus(c, p), right(heading))) > c.width / 2) continue;
-      const active = pedestrians.some(w => w.id.startsWith(c.id) && (w.state === 'waitingToCross' ||
-        (w.state === 'crossing' && Math.abs(dot(minus(w, p), right(heading))) < 2.8)));
+      const active = pedestrians.some(w => w.id.startsWith(c.id) && pedestrianConflict(w, p, heading));
       // A short approach (turning in or replay takeover) lacks a baseline.
       if (!active && gap < 10 && !this.crossing) continue;
-      this.crossing ??= { id: c.id, activeTicks: 0, failed: false };
+      this.crossing ??= { id: c.id, cruise: [], activeTicks: 0, failed: false };
       if (this.crossing.id !== c.id) continue;
       if (gap >= 10 && p.signedSpeed >= 0) {
-        this.crossing.peakKmh = Math.max(this.crossing.peakKmh ?? 0, p.speed * 3.6);
+        // A drill may begin from rest inside the approach. Accept a higher
+        // baseline only after half a second at that speed, never a brief peak.
+        const kmh = p.speed * 3.6;
+        this.crossing.initialKmh ??= kmh;
+        const cruise = this.crossing.cruise;
+        cruise.push(kmh);
+        if (cruise.length > 30) cruise.shift();
+        if (cruise.length === 30)
+          this.crossing.initialKmh = Math.max(this.crossing.initialKmh, Math.min(...cruise));
       }
       // A driver who stopped just short of the crossing has already slowed.
       if (gap < 15 && p.speed < 2) this.crossing.slowed = true;
@@ -323,7 +372,7 @@ export class Assessment {
     }
   }
 
-  private checkFollowing({ player: p, vehicles }: WorldSnapshot) {
+  private checkFollowing({ player: p, vehicles, weather }: WorldSnapshot) {
     let id: string | undefined;
     let gap = Infinity;
     if (p.signedSpeed > 3) {
@@ -342,15 +391,20 @@ export class Assessment {
     }
     if (this.following?.id !== id) {
       if (this.following && this.following.ticks >= 60) record(this.completed, 'following', !this.following.failed);
-      this.following = id ? { id, ticks: 0, closeTicks: 0, failed: false } : undefined;
+      this.following = id ? { id, ticks: 0, closeTicks: [], wetTicks: 0, failed: false } : undefined;
     }
     const episode = this.following;
     if (!episode) return;
     episode.ticks++;
-    episode.closeTicks = gap < 1 ? episode.closeTicks + 1 : 0;
-    if (!episode.failed && episode.closeTicks >= 60) {
+    // Count exposure over two seconds. One safe sample cannot erase repeated short gaps.
+    if (episode.failed) return;
+    if (episode.closeTicks[0] <= this.tick - 120) episode.closeTicks.shift();
+    if (gap < 1) episode.closeTicks.push(this.tick);
+    // Coach a sustained narrow wet margin separately from a subsecond gap.
+    episode.wetTicks = weather === 'rain' && gap < 1.5 ? episode.wetTicks + 1 : 0;
+    if (episode.closeTicks.length >= 60 || episode.wetTicks >= 120) {
       episode.failed = true;
-      this.warn('following', 'shortGap');
+      this.warn('following', episode.closeTicks.length >= 60 ? 'shortGap' : 'wetGap');
     }
   }
 
@@ -384,7 +438,9 @@ export class Assessment {
       return;
     }
     lane.onset ??= this.onset();
-    if (progress > -1 && !lane.occupied) {
+    const halfSpan = (VEHICLE_WIDTH * Math.abs(Math.sin(p.heading)) +
+      VEHICLE_LENGTH * Math.abs(Math.cos(p.heading))) / 2;
+    if (progress + halfSpan > 0 && !lane.occupied) {
       lane.occupied = vehicles.some(v => Math.sin(v.heading) * sign > .8 &&
         Math.abs((v.z - center) * sign - width * (1 + direction / 2)) < 1.45 &&
         Math.abs(v.x - p.x) < VEHICLE_LENGTH + .5);

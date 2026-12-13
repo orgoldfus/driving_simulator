@@ -8,6 +8,38 @@ Run `npm run build` and `npm run test:practice` to exercise the production UI wi
 
 The tests in `tests/drills.test.ts` check seeded starting positions, traffic separation and actual drives for each exercise. `tests/assessment.test.ts` covers individual decisions and repeated warnings. `tests/practice.test.ts` checks exercise rotation, history windows and a changed decision after takeover. `tests/replay.test.ts` compares reconstructed simulation state, including traffic, navigation, vehicle inputs and a collision.
 
+## Assessment regressions
+
+Run `npm test` for the full simulation suite. For a focused run use `node --import tsx --test tests/safety.test.ts tests/assessment.test.ts tests/traffic.test.ts tests/practice.test.ts`. For the production interface run `npm run build`, then `npm run test:browser`, `npm run test:practice` and `npm run test:mobile`. The browser scripts start local Vite preview servers and require Chrome.
+
+[Safety fixtures](../../tests/safety.test.ts) feed controlled world samples through the rule engine and the practice assessment together. The Cedar fixture supplies the traffic model's counterfactual target speeds. The paired Market South test drives the Jolt vehicle from the same custom start with seed 11, using the parking scenario to keep other actors distant. [Assessment fixtures](../../tests/assessment.test.ts) isolate timing and scoring. [Traffic tests](../../tests/traffic.test.ts) check pedestrian movement and obstruction directly. The earlier driving checks below describe separate runs.
+
+| Decision | Safe control | Unsafe control and expected result |
+| --- | --- | --- |
+| Market signals | Brake and leave on green, or clear an unavoidable amber | Cross on avoidable amber and receive one signal failure. Red and red-amber still fail. An amber already in progress without observed onset receives no credit. |
+| Cedar stop sign | Stop before the line, then proceed without forcing another driver to brake | Cut off traffic from either side after stopping and receive a stop pass plus a yield failure. Rolling through adds a separate stop failure. |
+| Skyline Avenue crossing | Match the other lane’s slowdown or stop before the stripes. Ignore opposing traffic, roadside vehicles and stops beyond the crossing. | Continue past a slowing or stopped vehicle in the other lane and receive a crossing failure, even without a visible pedestrian. Test both directions, history and retry eligibility. |
+| Pedestrian restart | Wait until a departing pedestrian has safely cleared the vehicle path | Start across a walker’s path from the far side or block the walker after entry. Revise the same encounter if obstruction occurs after provisional credit. Multiple findings for one passage count as one skill failure. |
+| Empty crossing | Slow early, approach cautiously, or stop before entry | Maintain speed or briefly accelerate and return to cruising speed. Braking on the stripes comes too late. |
+| Following | Recover from a cut-in or maintain a wider wet-road gap | Oscillate around one second and receive one short-gap finding. Sustained narrow wet gaps receive separate coaching. |
+| Lane changes | Correct position and return without crossing the line | Move a corner of the vehicle into an occupied gap, including during an aborted change. Check both directions. |
+| Indicators and camera | Indicate before onset and sustain a recent glance | Same-tick signaling, a one-frame flick or an expired glance fails the corresponding check. An aborted in-lane correction earns no maneuver score. |
+
+### Scoring assumptions and limits
+
+At 60 Hz an observed success contributes `true` to its skill history and a failure contributes `false`. An unassessed opportunity contributes no entry. The review lists direct conflicts before camera, late-signal and wet-gap coaching. Coaching still counts toward practice retries. A clean drive means no findings were recorded. These thresholds model practice decisions and do not establish legal compliance.
+
+- **Amber.** At the green-to-amber transition, compare front clearance with 0.75 seconds of travel plus braking distance `v² / (2a)`. The assumed deceleration is 3.6 m/s² dry and 2.8 m/s² wet. A vehicle already past the line gets no new signal decision. The model does not estimate the risk from a following vehicle.
+- **Priority.** All nine marked stops use the mapped junction and the traffic system’s comparison of target speeds with and without the learner. The check samples approaching traffic above the model’s 1.2 m/s cutoff. Uncontrolled junction detection remains limited to perpendicular approaches.
+- **Crossings.** Observe up to 45 m from the crossing center with at least 10 m of bumper clearance to establish a baseline. Use the initial speed or a higher speed held for half a second. Above 25 km/h at entry, require a reduction of at least 5 km/h unless speed fell below 2 m/s within 15 m of the edge. A short empty approach without a baseline stays unassessed. A half-second of pedestrian conflict requiring more than 4 m/s² to stop triggers a separate warning. Approaching walkers remain relevant across the road. Departing walkers need 1 m of lateral clearance beyond the vehicle’s half-width.
+- **Adjacent lanes.** On the mapped multilane crossing, monitor live traffic in the other same-direction lane. Braking or losing 1 m/s within 25 m of the crossing calls for slowing. A vehicle at or below 0.15 m/s within 8 m calls for a stop. A learner stop is measured at or below 0.07 m/s within 10 m while the obligation is active. The simulator cannot determine the other driver’s exact motivation.
+- **Following.** Above 3 m/s, count 60 samples under one second in a rolling 120-tick window behind the same vehicle. In rain, 120 consecutive ticks below 1.5 seconds trigger coaching if no short-gap warning has already occurred. A single episode receives one verdict.
+- **Control timing.** Require the correct indicator for 12 ticks before detected onset. Require six consecutive ticks past 0.45 radians of camera yaw within four seconds of the check. Mirror use and eye movements cannot be inferred. The occupied-lane test projects the vehicle’s width and length onto the road’s lateral axis.
+
+### Israeli rule references
+
+The Ministry of Transport covers [stop signs and yielding under regulation 64(d)](https://www.gov.il/BlobFolder/policy/2020_tamrur_0/he/תקנות%20והנחיות%20להצבת%20תמרורים%202024.pdf#page=164) and [the safe-stopping exception for amber signal 705](https://www.gov.il/BlobFolder/policy/2020_tamrur_0/he/תקנות%20והנחיות%20להצבת%20תמרורים%202024.pdf#page=338). Government driving-instructor materials cover [slowing near crossings under regulation 52(6)](https://www.gov.il/BlobFolder/dynamiccollectorresultitem/drivingteacher-04-25-type2/he/final-exams_drivingteacher-04-25-type2-answers.pdf#page=12), [pedestrian priority and other lanes under regulation 67](https://www.gov.il/BlobFolder/dynamiccollectorresultitem/drivingteacher-12-24-type2/he/final-exams_drivingteacher-12-24-type2-answers.pdf#page=6) and [following distance under regulation 49](https://www.gov.il/BlobFolder/dynamiccollectorresultitem/drivingteacher-12-22-type1/he/final-exams_drivingteacher-12-22-type1-answers.pdf#page=1). The one-second minimum does not guarantee adequate stopping distance in all conditions.
+
 ## District starts
 
 [Marina](harbor.png) · [Kiln Row](kilns.png) · [Cypress Drive](vineyard.png) · [Tower Square](skyline.png) · [Studio Mews](studios.png) · [Circular Park](green.png)

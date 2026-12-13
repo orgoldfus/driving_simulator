@@ -1,5 +1,5 @@
 import { clean, needsRepeat, drillNames, exerciseTrends, trends, type readHistory, type Report } from '../app/practice'
-import { labels, skillLabels, type Kind } from '../sim/assessment'
+import { coaching, labels, skillLabels, type Kind } from '../sim/assessment'
 import { DrillRun } from '../sim/drills'
 import { strings, type Locale } from './locale'
 
@@ -63,6 +63,7 @@ export function summary(locale: Locale, reports: Report[], practice: boolean) {
   for (const report of reports) {
     for (const f of report.findings) issues.set(f.kind, (issues.get(f.kind) ?? 0) + 1)
   }
+  const byPriority = [...issues].sort(([a], [b]) => Number(coaching(a)) - Number(coaching(b)))
   const line = (index: number, tick: number, title: string) =>
     `<div class="review-line">${clock(tick)}<span>${title}</span>
     <button type="button" class="text-button" data-action="replay" data-index="${index}" data-tick="${tick}">${he ? 'צפייה חוזרת' : 'Replay'}</button></div>`
@@ -76,7 +77,7 @@ export function summary(locale: Locale, reports: Report[], practice: boolean) {
       <span><b class="${issues.size ? 'issue' : ''}">${reports.reduce((sum,r) => sum + r.findings.length, 0)}</b>${he ? 'טעויות שזוהו' : 'Detected mistakes'}</span>
       ${practice ? `<span><b>${reports.filter(r => r.outcome === 'missed').length}</b>${he ? 'יעדים שהוחמצו' : 'Missed maneuvers'}</span>` : ''}
     </div>
-    ${Array.from(issues, ([kind, count]) => `<div class="review-line"><b class="issue">×${count}</b><span>${labels[kind][locale]}</span></div>`).join('')}
+    ${byPriority.map(([kind, count]) => `<div class="review-line"><b class="issue">×${count}</b><span>${coaching(kind) ? he ? 'תרגול · ' : 'Coaching · ' : ''}${labels[kind][locale]}</span></div>`).join('')}
     <div class="dialog-actions">
       ${practice && flagged.length ? button('mistakes', he ? 'תרגול טעויות' : 'Practice mistakes again', true) : ''}
       ${practice ? button('continue', he ? 'המשך תרגול' : 'Continue practicing', !flagged.length) : ''}

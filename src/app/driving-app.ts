@@ -7,7 +7,7 @@ import type { VehicleFactory } from '../sim/vehicle'
 import { createDrivingView } from '../view'
 import { landscapeGate } from '../ui/touch'
 import { icon } from '../ui/icons'
-import { roadPreview, destinationOptions, controls, createHud, driveInterface, launcher, panel, type Panel } from '../ui/interface'
+import { roadPreview, controls, createHud, driveInterface, launcher, panel, type Panel } from '../ui/interface'
 import { strings, type Locale } from '../ui/locale'
 
 import { labels } from '../sim/assessment'
@@ -210,7 +210,7 @@ export class DrivingApp {
         this.closeDialog()
         this.root.innerHTML = driveInterface(this.locale, spec, this.muted, this.touch)
         this.viewHost = this.root.querySelector<HTMLElement>('.view-host')!
-        this.view = createDrivingView(this.viewHost, spec.transmission, snapshot.telAviv)
+        this.view = createDrivingView(this.viewHost, spec.transmission)
         this.hud = createHud(this.root, this.locale, spec)
         if (this.touch) {
           const screen = this.root.querySelector<HTMLElement>('.drive-screen')!
@@ -572,10 +572,6 @@ export class DrivingApp {
       remember('road-practice-transmission', this.transmission)
       this.root.querySelector<HTMLElement>('.quick-keys')!.innerHTML = controls(this.locale, this.transmission)
     } else if (field.name === 'startPoint') {
-      if ((this.startPoint === 'tel-aviv') !== (field.value === 'tel-aviv')) {
-        this.destination = null
-        this.root.querySelector('#destination')!.innerHTML = destinationOptions(this.locale,null,field.value === 'tel-aviv')
-      }
       this.startPoint = (field.value || undefined) as SessionSpec['start']
     } else if (field.name === 'destination') {
       this.destination = field.value || null

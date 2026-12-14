@@ -42,8 +42,11 @@ export function destinationName(id: string, locale: Locale) {
 
 export function destinationOptions(locale: Locale, selected: string | null, city = false) {
   const t = strings[locale]
-  return `<option value="">${t.noDestination}</option>${Object.keys(city ? places : destinations).map(id =>
-    `<option value="${id}" ${id === selected ? 'selected' : ''}>${destinationName(id, locale)}</option>`).join('')}`
+  return `<option value="">${t.noDestination}</option>${(city ? [places, destinations] : [destinations, places]).map(group => {
+    const label = group === places ? (locale === 'he' ? 'תל אביב' : 'Tel Aviv') : (locale === 'he' ? 'רובע הזית' : 'Olive Quarter')
+    return `<optgroup label="${label}">${Object.keys(group).map(id =>
+      `<option value="${id}" ${id === selected ? 'selected' : ''}>${destinationName(id, locale)}</option>`).join('')}</optgroup>`
+  }).join('')}`
 }
 
 function keys(values: string[]) {
@@ -188,7 +191,7 @@ export function driveInterface(locale: Locale, spec: SessionSpec, muted: boolean
       <aside class="drill-prompt" hidden></aside>
       <aside class="navigation" hidden><span class="maneuver-icon"></span><span><strong></strong><small></small></span></aside>
       <div class="drive-toast" role="status" hidden></div>
-      ${spec.start === 'tel-aviv' ? '<a class="osm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>' : ''}
+      ${spec.mode === 'free' ? '<a class="osm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>' : ''}
       <canvas class="minimap" width="480" height="480" role="img" aria-label="${locale === 'he' ? 'מפת כבישים, מיקום וכיוון הנסיעה' : 'Road map, position and heading'}"></canvas>
       <div class="drive-instruments">
         <div class="turn-signals" data-direction="off" data-lit="false" dir="ltr">
@@ -209,7 +212,7 @@ export function driveInterface(locale: Locale, spec: SessionSpec, muted: boolean
 export function createHud(root: HTMLElement, locale: Locale, spec: SessionSpec) {
   const t = strings[locale]
   const find = (selector: string) => root.querySelector<HTMLElement>(selector)!
-  const drawMap = createMinimap(root.querySelector<HTMLCanvasElement>('.minimap')!, spec.start === 'tel-aviv')
+  const drawMap = createMinimap(root.querySelector<HTMLCanvasElement>('.minimap')!, spec.mode === 'free')
   const speed = find('.speed-value')
   const gear = find('.gear-indicator')
   const gearButtons = root.querySelectorAll<HTMLElement>('.gears button')
@@ -239,6 +242,8 @@ export function createHud(root: HTMLElement, locale: Locale, spec: SessionSpec) 
         const road = city.roads[Number(cityMatch(player).road.id.slice(3))]
         const name = locale === 'he' ? road.name : road.en || road.name
         put(street, [locale === 'he' ? 'תל אביב' : 'Tel Aviv', name].filter(Boolean).join(' · '))
+      } else if (spec.mode === 'free') {
+        put(street, locale === 'he' ? 'רובע הזית' : 'Olive Quarter')
       }
       put(speed, String(Math.round(player.speed * 3.6)))
       const selectedGear = player.gear < 0 ? 'R' : player.gear === 0 ? 'N' : spec.transmission === 'automatic' ? 'D' : String(player.gear)

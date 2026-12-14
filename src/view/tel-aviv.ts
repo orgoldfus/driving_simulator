@@ -1,3 +1,4 @@
+import { boulevard } from '../content/connection'
 import { placeFixture, type Placement } from './city-placement'
 import layout from '../content/street-fronts.json'
 import { addFrontages, display } from './city-frontages'
@@ -56,7 +57,7 @@ function facade() {
 }
 
 // Keep batches spatially small so mirrors, headlights and shadows can cull whole blocks.
-export function createTelAviv(scene: T.Scene, road: T.Material, locate: Placement = placeFixture) {
+export function createTelAviv(scene: T.Object3D, road: T.Material, locate: Placement = placeFixture) {
   const ground = new T.Group(),
     details = new T.Group(),
     buildings = new T.Group()
@@ -262,6 +263,43 @@ export function createTelAviv(scene: T.Scene, road: T.Material, locate: Placemen
     ;[x, z] = spot
     put(x, 1.17, z, 0.045, 2.47, 0.045, steel, 0, cylinder)
     put(x - 0.06 * Math.sin(h), 2.31, z + 0.06 * Math.cos(h), 0.73, 0.73, 1, 'white', h, flat, surface)
+  }
+  // The imported boulevard runs beyond the built-up area. Line the approach
+  // with planted verges and mark the transition in both directions.
+  const h = Math.PI / 2 + .091
+  const planting = randomStream(724)
+  for (const side of [-1, 1]) {
+    const along = (meters: number, lateral: number) => [
+      boulevard.x - meters * Math.sin(h) + side * lateral * Math.cos(h),
+      boulevard.z + meters * Math.cos(h) + side * lateral * Math.sin(h),
+    ] as const
+    const [cx, cz] = along(125, 35)
+    put(cx, -.055, cz, 54, .06, 242, '#869953', h)
+    for (let i = 0; i < 64; i++) {
+      const [x, z] = along(10 + planting() * 226, 13 + planting() * 45)
+      const height = 3 + planting() * 6
+      put(x, height / 2, z, .18, height, .18, '#685744', 0, cylinder)
+      put(x, height, z, 2.8, height * .53, 2.8, green[i % green.length], i, leaf, leaves)
+    }
+    const east = side > 0
+    const face = east ? h : h + Math.PI
+    const [x, z] = along(east ? 26 : 6, 5.6)
+    const board = material('white')
+    board.map = texture(768, 320, c => {
+      c.fillStyle = '#125543'
+      c.fillRect(0, 0, 768, 320)
+      c.strokeStyle = c.fillStyle = '#fffdf0'
+      c.lineWidth = 9
+      c.strokeRect(10, 10, 748, 300)
+      c.textAlign = 'center'
+      c.font = 'bold 102px Arial'
+      c.fillText(east ? 'רובע הזית' : 'תל אביב', 384, 135)
+      c.font = 'bold 86px Arial'
+      c.fillText(east ? 'Olive Quarter' : 'Tel Aviv', 384, 248)
+    })
+    put(x, 1.53, z, .075, 3.06, .075, steel, 0, cylinder)
+    put(x, 3.05, z, 3.6, 1.5, .08, steel, face)
+    put(x - .05 * Math.sin(face), 3.05, z + .05 * Math.cos(face), 3.6, 1.5, 1, 'white', face, flat, board)
   }
   const marked = new Set<string>()
   for (const e of city.crossings) {

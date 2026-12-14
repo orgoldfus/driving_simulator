@@ -1,3 +1,4 @@
+import { linkRoad, linkWidth, orchard } from './connection';
 import type { Mode, Point, Pose, VehiclePose } from '../sim/types';
 
 export interface Road {
@@ -147,6 +148,7 @@ const roads: Road[] = [
   road('orchard-north', -390, 0, -390, -234, 8, 50),
   road('orchard-lane', -193, 0, -252, 0, 7, 30),
   road('orchard-row', -252, 0, -340, 0, 7, 30),
+  road(linkRoad, orchard.x, orchard.z, -390, 0, linkWidth, 30),
   road('orchard-end', -340, 0, -390, 0, 7, 30),
   road('campus-gate', 0, -211, 0, -394, 8, 30),
   road('campus-drive', 104, -211, 104, -394, 8),
@@ -260,7 +262,10 @@ const obstacles: Obstacle[] = [
   { id: 'school-opposite', x: -98, z: -12.1, heading: 0, width: 8, length: 12, kind: 'building' },
   { id: 'olive-island', x: 0, z: 0, heading: 0, width: 19, length: 19, kind: 'island' },
   { id: 'market-square-wall', x: 110.6, z: 0, heading: 0, width: 0.65, length: 13, kind: 'barrier' },
-  { id: 'west-perimeter-wall', x: -CITY_RADIUS, z: 0, heading: 0, width: 0.9, length: CITY_RADIUS * 2, kind: 'barrier' },
+  ...[-1, 1].map(side => ({
+    id: 'west-perimeter-wall-' + side, x: orchard.x, z: side * (CITY_RADIUS + linkWidth / 2) / 2,
+    heading: 0, width: 0.9, length: CITY_RADIUS - linkWidth / 2, kind: 'barrier' as const,
+  })),
   { id: 'east-perimeter-wall', x: CITY_RADIUS, z: 0, heading: 0, width: 0.9, length: CITY_RADIUS * 2, kind: 'barrier' },
   { id: 'north-perimeter-wall', x: 0, z: -CITY_RADIUS, heading: 0, width: CITY_RADIUS * 2, length: 0.9, kind: 'barrier' },
   { id: 'south-perimeter-wall', x: 0, z: CITY_RADIUS, heading: 0, width: CITY_RADIUS * 2, length: 0.9, kind: 'barrier' },
@@ -370,6 +375,7 @@ export const SCENARIO_SPAWNS: Record<Exclude<Mode, 'free'>, Spawn> = {
 };
 
 export const DISTRICT_STARTS = {
+  orchard: { x: -365, z: -1.6, heading: -Math.PI/2 },
   harbor: { x: 241, z: 152.8, heading: Math.PI/2 },
   vineyard: { x: -136, z: -227, heading: .42 },
   kilns: { x: -356, z: 76.6, heading: Math.PI/2 },

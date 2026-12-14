@@ -1,21 +1,22 @@
+import { inDistrict } from '../content/connection'
 import { streets } from '../content/tel-aviv'
 import { CITY_RADIUS, NEIGHBORHOOD } from '../content/neighborhood'
 import type { Point, WorldSnapshot } from '../sim/types'
 
 // North stays up. Fit the road graph while keeping the driver marker in canvas pixels.
-export function createMinimap(canvas: HTMLCanvasElement, city = false) {
+export function createMinimap(canvas: HTMLCanvasElement, connected = false) {
   let ctx = canvas.getContext('2d')!
   const markerPadding = 30
-  const scale = (Math.min(canvas.width, canvas.height) / 2 - markerPadding) / (city ? 320 : CITY_RADIUS)
+  const scale = (Math.min(canvas.width, canvas.height) / 2 - markerPadding) / (connected ? 320 : CITY_RADIUS)
   const center = () => {
     ctx.translate(canvas.width / 2, canvas.height / 2)
     ctx.scale(scale, scale)
   }
   const cache = document.createElement('canvas')
-  cache.width = city ? 2000 : canvas.width
-  cache.height = city ? 2000 : canvas.height
+  cache.width = connected ? 3000 : canvas.width
+  cache.height = connected ? 2200 : canvas.height
   ctx = cache.getContext('2d')!
-  if (city) ctx.translate(760, 760)
+  if (connected) ctx.translate(760, 860)
   center()
   ctx.lineCap = ctx.lineJoin = 'round'
   function line(points: readonly Point[], color: string, width: number) {
@@ -26,9 +27,14 @@ export function createMinimap(canvas: HTMLCanvasElement, city = false) {
     ctx.stroke()
   }
   ctx.fillStyle = '#387e91'
-  if (!city) ctx.fillRect(238.5, 164, 99, 101)
-  for (const road of city ? streets : NEIGHBORHOOD.roads) {
-    if (!city && road.oneWay) {
+  if (connected) {
+    for (const road of streets) line(road.points, road.oneWay ? '#ffe4a7' : road.limit === 30 ? '#758798' : '#b8c7d5', road.width + 1)
+    const offset = inDistrict({ x: 0, z: 0 }, true)
+    ctx.translate(offset.x, offset.z)
+  }
+  ctx.fillRect(238.5, 164, 99, 101)
+  for (const road of NEIGHBORHOOD.roads) {
+    if (!connected && road.oneWay) {
       const [a, b] = road.points
       ctx.save()
       ctx.translate((a.x + b.x) / 2, (a.z + b.z) / 2)
@@ -48,10 +54,11 @@ export function createMinimap(canvas: HTMLCanvasElement, city = false) {
   }
   ctx.fillStyle = '#f5f8e9'
   ctx.font = 'bold 44px sans-serif'
-  if (!city) ctx.fillText('N', -405, -355)
+  if (!connected) ctx.fillText('N', -405, -355)
   ctx = canvas.getContext('2d')!
   let previous = ''
-  return ({ player, navigation }: WorldSnapshot) => {
+  return ({ player, navigation, telAviv }: WorldSnapshot) => {
+    const position = connected && !telAviv ? inDistrict(player, true) : player
     const key = [
       player.x.toFixed(1),
       player.z.toFixed(1),
@@ -63,9 +70,9 @@ export function createMinimap(canvas: HTMLCanvasElement, city = false) {
     previous = key
     ctx.resetTransform()
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(cache, city ? -760 - player.x * scale : 0, city ? -760 - player.z * scale : 0)
+    ctx.drawImage(cache, connected ? -760 - position.x * scale : 0, connected ? -860 - position.z * scale : 0)
     center()
-    if (city) ctx.translate(-player.x, -player.z)
+    if (connected) ctx.translate(-player.x, -player.z)
     if (navigation) {
       const goal = navigation.route.at(-1)!
       line(navigation.route, '#ffcf53', 16)

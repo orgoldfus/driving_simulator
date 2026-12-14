@@ -881,6 +881,7 @@ function distantTerrain(ground: T.Group, random: () => number) {
     [-167, -285, 59, 19], [-70, -285, 58, 22], [8, -295, 75, 25], [111, -292, 55, 12], [182, -281, 55, 18],
   ]
   for (const [index, [x, z, width, rise]] of height.entries()) {
+    if (x < 0 && Math.abs(z) < 65) continue
     place(ground, crown, ridgeSurface[index % ridgeSurface.length], x * 1.85, -3.4, z * 1.85,
       width, rise, width * (.63 + random() * .27), random() * Math.PI)
   }
@@ -959,7 +960,7 @@ function districtPark(world: T.Group, park: (typeof DISTRICT_PARKS)[number], ran
   }
 }
 
-export function createNeighborhood(scene: T.Scene, road: T.Material) {
+export function createNeighborhood(scene: T.Object3D, road: T.Material) {
   const random = randomStream(17431)
   const ground = new T.Group()
   const details = new T.Group()

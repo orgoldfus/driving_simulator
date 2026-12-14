@@ -1,3 +1,4 @@
+import { boulevard, inDistrict, orchard } from '../content/connection'
 import { streets, parked as cityParked } from '../content/tel-aviv'
 import { BUILDINGS } from '../content/buildings'
 import { NEIGHBORHOOD, PARKING_BAYS } from '../content/neighborhood'
@@ -120,6 +121,14 @@ function draw(ctx: CanvasRenderingContext2D, frames: Sample[], index: number, pa
     ctx.lineWidth = width
     ctx.stroke()
   }
+  const city = !!state.telAviv
+  if (Math.abs(player.x - (city ? boulevard : orchard).x) < 85) {
+    const offset = inDistrict({ x: 0, z: 0 }, city)
+    ctx.save()
+    ctx.translate(offset.x, offset.z)
+    for (const road of city ? NEIGHBORHOOD.roads : streets) line(road.points, '#333e43', road.width)
+    ctx.restore()
+  }
   if (state.telAviv) {
     ctx.lineCap = ctx.lineJoin = 'round'
     for (const road of streets) line(road.points, '#333e43', road.width)
@@ -185,7 +194,8 @@ function draw(ctx: CanvasRenderingContext2D, frames: Sample[], index: number, pa
       })
     }
   }
-  line(frames.slice(Math.max(0,index-180),index+1).map(frame => frame.state.player), '#67d6f6', .21)
+  line(frames.slice(Math.max(0,index-180),index+1).map(({ state: sample }) =>
+    !!sample.telAviv === city ? sample.player : inDistrict(sample.player, city)), '#67d6f6', .21)
   at(player, player.heading + controls.yaw, () => {
     line([{x:0,z:0},{x:0,z:-5}], '#a8e6ff', .18)
     line([{x:-.6,z:-4.25},{x:0,z:-5},{x:.6,z:-4.25}], '#a8e6ff', .18)

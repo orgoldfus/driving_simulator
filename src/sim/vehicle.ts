@@ -7,6 +7,7 @@ export const VEHICLE_LENGTH = 4.11;
 export interface LearnerVehicle {
   state: PlayerSnapshot;
   step(input: DriverInput, weather: Weather, paved: boolean, wetness?: number): void;
+  setDistrict?(city: boolean): void;
   dispose(): void;
 }
 

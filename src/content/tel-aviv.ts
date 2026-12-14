@@ -1,3 +1,4 @@
+import { boulevard, linkWidth } from './connection'
 import paving from './city-paving.json'
 import walkChanges from './city-walks.json'
 import layout from './street-fronts.json'
@@ -11,6 +12,13 @@ const clearPaths: Record<number, number[][][]> = walkChanges
 const clearPaving: Record<number, number[][][]> = paving
 export const city = {
   ...data,
+  // Remove the rounded curb closing the east end, in both rendering and physics.
+  curbs: data.curbs.flatMap(ring => {
+    const first = ring.findIndex(([x, z]) => x > boulevard.x && Math.abs(z - boulevard.z) < 4)
+    if (first < 0) return [ring]
+    const last = ring.findIndex(([x], i) => i > first && x < boulevard.x - 1)
+    return last > first ? [ring.slice(0, first), ring.slice(last - 1)] : [ring]
+  }),
   paths: data.paths.flatMap((path, i) => (clearPaving[i] ?? [path.p]).map((p) => ({ ...path, p }))),
   walks: data.walks.flatMap((walk, i) => (clearPaths[i] ?? [detours[i] ?? walk.p]).map((p) => ({ ...walk, p }))),
 }
@@ -72,7 +80,9 @@ for (const road of streets)
     if (!length) return
     const edge = { a, b, road, heading: angleBetween(a, b), length }
     index(cells, edge, a, b, 12)
-    if ([a, b].some((p) => p.x < -800 || p.x > 1100 || Math.abs(p.z) > 1140)) return
+    const entry = road.points[0]
+    const connector = entry.x === boulevard.x && entry.z === boulevard.z
+    if ([a, b].some((p) => p.x < -800 || (p.x > 1100 && !connector) || Math.abs(p.z) > 1140)) return
     connect(edge)
     if (!road.oneWay) connect({ ...edge, a: b, b: a, heading: angleBetween(b, a) })
   })
@@ -91,14 +101,24 @@ function barrier(a: Point, b: Point, edge = false) {
   index(bodies, body, a, b, 4)
   if (edge) barriers.push(body)
 }
-for (const ring of data.curbs) for (let i = 1; i < ring.length; i++) barrier(point(ring[i - 1]), point(ring[i]))
+for (const ring of city.curbs) for (let i = 1; i < ring.length; i++) barrier(point(ring[i - 1]), point(ring[i]))
 const corners = [
   [-800, -1140],
   [1100, -1140],
   [1100, 1140],
   [-800, 1140],
 ].map(point)
-corners.forEach((a, i) => barrier(a, corners[(i + 1) % 4], true))
+corners.forEach((a, i) => {
+  const b = corners[(i + 1) % 4]
+  if (i !== 1) return barrier(a, b, true)
+  // Leave the boulevard and its junction with Breinin open.
+  barrier(a, { x: a.x, z: -58.2 }, true)
+  barrier({ x: a.x, z: -45 }, b, true)
+})
+for (const side of [-1, 1]) {
+  const end = { x: boulevard.x, z: boulevard.z + side * linkWidth / 2 }
+  barrier(end, { ...end, x: end.x + 4 })
+}
 export const nearby = (p: Point) => bodies.get(cell(p)) ?? []
 export function cityMatch(p: Pose, previous?: Road) {
   let score = Infinity,
@@ -119,10 +139,12 @@ export class CityNavigator {
   private next = new Map<string, Edge>()
   private end = ''
   private destination: string | null = null
-  select(id: string | null) {
+  private through = false
+  select(id: string | null, waypoint?: Point) {
     this.next.clear()
     this.destination = id
-    const goal = places[id as keyof typeof places]
+    this.through = !!waypoint
+    const goal = waypoint ?? places[id as keyof typeof places]
     if (!goal) return
     let closest = Infinity,
       end = ''
@@ -171,7 +193,7 @@ export class CityNavigator {
       route.push(node)
     }
     if (key(node) !== this.end) return none
-    const arrived = distance(p, node) < 12
+    const arrived = !this.through && distance(p, node) < 12
     if (arrived) {
       this.destination = null
       maneuver = 'arrive'
@@ -189,6 +211,8 @@ export const lights = data.lights
     const [j, x, z] = entry,
       road = streets[j],
       h = orientation(entry)
+    // The imported terminal signal has no cross street in the joined map.
+    if (x === boulevard.x && z === boulevard.z) return []
     const first = road.points[0],
       last = road.points.at(-1)!
     const incoming: number[] = []

@@ -1,6 +1,6 @@
 import initJolt from 'jolt-physics/wasm'
 import { humps, humpSlices, repairs } from '../content/road-relief'
-import { CITY_RADIUS, NEIGHBORHOOD, PARKING_BAYS, type Spawn } from '../content/neighborhood'
+import { NEIGHBORHOOD, PARKING_BAYS, type Spawn } from '../content/neighborhood'
 import { approach, clamp, DT } from '../sim/geometry'
 import type { DriverInput, PlayerSnapshot, Transmission, Weather } from '../sim/types'
 import { VEHICLE_LENGTH, VEHICLE_WIDTH, type LearnerVehicle } from '../sim/vehicle'
@@ -75,9 +75,9 @@ export class JoltLearnerVehicle implements LearnerVehicle {
     this.rotation = new J.Quat()
     const halfGrade = Math.atan(grade) / 2
     this.rotation.Set(Math.sin(halfGrade), 0, 0, Math.cos(halfGrade))
-    const groundRadius = spawn.telAviv ? 2500 : grade === 0 ? CITY_RADIUS + Math.max(Math.abs(spawn.x), Math.abs(spawn.z)) + 5 : 320
+    const groundRadius = grade === 0 ? 2500 : 320
     this.ground = this.createBox(groundRadius, .5, groundRadius, spawn.x, -.5, spawn.z, false)
-    if (grade === 0 && !spawn.telAviv) this.createRoadBodies()
+    if (grade === 0) this.setDistrict(!!spawn.telAviv)
 
     // Jolt forward is local +Z. The map heading points north at zero.
     const yaw = Math.PI - spawn.heading
@@ -168,7 +168,15 @@ export class JoltLearnerVehicle implements LearnerVehicle {
     }
   }
 
-  private createRoadBodies() {
+  setDistrict(city: boolean) {
+    if (city) {
+      for (const body of this.roadBodies.splice(0)) {
+        this.bodies.RemoveBody(body.GetID())
+        this.bodies.DestroyBody(body.GetID())
+      }
+      return
+    }
+    this.rotation.Set(0, 0, 0, 1)
     this.roadBodies.push(this.createBox(7, .084, .1, -88, .084, -116.06, false))
     for (const patch of repairs) {
       this.roadBodies.push(this.createBox(patch.width / 2, .06, patch.length / 2,

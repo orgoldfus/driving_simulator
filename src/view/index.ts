@@ -1,3 +1,4 @@
+import { boulevard, inDistrict, orchard } from '../content/connection'
 import { createTelAviv } from './tel-aviv'
 import * as T from 'three'
 import { createMirrorPass, STREET_DETAIL } from './mirrors'
@@ -24,7 +25,7 @@ function applyPose(model: T.Object3D, pose: Pose, previous: Pose | undefined, bl
   model.rotation.y = -(previous ? previous.heading + angleBetween(previous.heading, pose.heading) * blend : pose.heading)
 }
 
-export function createDrivingView(host: HTMLElement, transmission: Transmission = 'automatic', city = false) {
+export function createDrivingView(host: HTMLElement, transmission: Transmission = 'automatic') {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
   renderer.outputColorSpace = T.SRGBColorSpace
   renderer.setClearColor('#abb3bd', 1)
@@ -58,8 +59,10 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
   const airborneRain = createAirborneRain()
   scene.add(airborneRain.streaks)
   const asphaltMaterial = asphalt()
-  const telAviv = city ? createTelAviv(scene, asphaltMaterial.road) : undefined
-  const neighborhood = telAviv ?? createNeighborhood(scene, asphaltMaterial.road)
+  const cityRoot = new T.Group(), oliveRoot = new T.Group()
+  scene.add(cityRoot, oliveRoot)
+  const telAviv = createTelAviv(cityRoot, asphaltMaterial.road)
+  const olive = createNeighborhood(oliveRoot, asphaltMaterial.road)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   key.castShadow = true
@@ -72,13 +75,13 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
   scene.add(key.target)
   let shadowKey = ''
   scene.traverse(receiveStreetShadows)
-  for (const parked of city ? [] : NEIGHBORHOOD.parked) {
+  for (const parked of NEIGHBORHOOD.parked) {
     const car = createVehicle(parked.color, parked.id, true)
     applyPose(car.model, parked, undefined, 1)
     car.model.traverse(object => {
       if (object instanceof T.Mesh && !object.material.transparent) object.castShadow = object.receiveShadow = true
     })
-    scene.add(car.model)
+    oliveRoot.add(car.model)
   }
 
   const vehicleMeshes = new Map<string, ReturnType<typeof createVehicle>>()
@@ -164,6 +167,16 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
 
   function draw(snapshot: WorldSnapshot, previous?: WorldSnapshot, blend = 1) {
     if (disposed) return
+    const city = !!snapshot.telAviv
+    if (previous?.telAviv !== snapshot.telAviv) previous = undefined
+    const neighborhood = city ? telAviv : olive
+    const offset = inDistrict({ x: 0, z: 0 }, city)
+    const local = city ? cityRoot : oliveRoot
+    const adjacent = city ? oliveRoot : cityRoot
+    local.position.set(0, 0, 0)
+    local.visible = true
+    adjacent.position.set(offset.x, 0, offset.z)
+    adjacent.visible = Math.abs(snapshot.player.x - (city ? boulevard : orchard).x) < 380
     lastSnapshot = snapshot
     const newWorld = snapshot.tick < lastTick
     const { rain, dusk, night, haze } = snapshot.conditions
@@ -196,9 +209,14 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
     fog.color.copy(fogDay).lerp(fogRain, rain).lerp(fogHaze, haze).lerp(fogDusk, dusk).lerp(fogNight, night)
     fog.density = .007 + rain * .0115 + haze * .016 + night * .004
     renderer.setClearColor(fog.color, 1)
-    telAviv?.updateParking(snapshot.player)
-    neighborhood.setNight(night)
-    neighborhood.updateMarina(seconds)
+    if (cityRoot.visible) {
+      telAviv.updateParking(city ? snapshot.player : inDistrict(snapshot.player, true))
+      telAviv.setNight(night)
+    }
+    if (oliveRoot.visible) {
+      olive.setNight(night)
+      olive.updateMarina(seconds)
+    }
     headlight.intensity = Math.max(night, dusk * .18) * 1120
     for (const item of vehicleMeshes.values()) item.model.visible = false
     for (const item of pedestrianMeshes.values()) item.model.visible = false

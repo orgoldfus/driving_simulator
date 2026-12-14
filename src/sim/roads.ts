@@ -96,7 +96,7 @@ function shortestPath(start: string, destination: Point, destinationRoad: string
     for (const edge of exitsByNode.get(current.node) ?? []) {
       // A roundabout can legally bring us back along the approach. Elsewhere
       // choose a connecting street instead of drawing a U-turn as a left.
-      if (!current.edges.length && edge.road === incoming) continue;
+      if (!current.edges.length && edge.road === incoming && exitsByNode.get(current.node)!.length > 1) continue;
       if (edge.road.id === destinationRoad) {
         paths.push({ node: 'destination', cost: current.cost + distance(edge.start, destination), edges: [...current.edges, edge] });
       }
@@ -110,16 +110,18 @@ function shortestPath(start: string, destination: Point, destinationRoad: string
 }
 
 export class Navigator {
-  private destination: (typeof NEIGHBORHOOD.destinations)[number] | undefined;
+  private destination?: Point & { id: string; road: string };
   private previousRoad: string | undefined;
   private expectedRoad: string | undefined;
   private reroutedUntil = 0;
   private circleEntry: number | undefined;
   private arrived = false;
+  private through = false;
   private paths = new Map<string, readonly RouteEdge[]>();
 
-  select(id: string | null): void {
-    this.destination = NEIGHBORHOOD.destinations.find(destination => destination.id === id);
+  select(id: string | null, waypoint?: Navigator['destination']): void {
+    this.through = !!waypoint;
+    this.destination = waypoint ?? NEIGHBORHOOD.destinations.find(destination => destination.id === id);
     this.previousRoad = undefined;
     this.expectedRoad = undefined;
     this.reroutedUntil = 0;
@@ -144,7 +146,7 @@ export class Navigator {
     const remaining = distance(pose, goal);
     let arrived = false;
 
-    if (remaining < 7 && match.road.id === goal.road && !this.arrived) {
+    if (!this.through && remaining < 7 && match.road.id === goal.road && !this.arrived) {
       this.arrived = true;
       arrived = true;
     }

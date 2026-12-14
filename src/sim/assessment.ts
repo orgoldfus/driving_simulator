@@ -1,3 +1,4 @@
+import { inDistrict } from '../content/connection';
 import { NEIGHBORHOOD, type Junction } from '../content/neighborhood';
 import { angleDelta, distance, dot, forward, minus, offset, right } from './geometry';
 import { decisionPoints, enteredLine, pedestrianConflict } from './rules';
@@ -72,6 +73,7 @@ function record(results: Results, skill: Skill, ok: boolean) {
 export class Assessment {
   private completed: Results = {};
   private findings: Finding[] = [];
+  private previousCity = false;
   private previous?: PlayerSnapshot;
   private tick = 0;
   private readonly glanced = { left: -Infinity, right: -Infinity };
@@ -157,7 +159,9 @@ export class Assessment {
     }
     this.previousSignals = snapshot.signals;
     if (this.signal) this.signaled[this.signal] = tick;
-    const old = this.previous ?? player;
+    const old = this.previous && this.previousCity !== !!snapshot.telAviv
+      ? inDistrict(this.previous, !!snapshot.telAviv) : this.previous ?? player;
+    this.previousCity = !!snapshot.telAviv;
     this.meters += distance(old, player);
     this.previous = player;
     for (const event of events) this.event(event);

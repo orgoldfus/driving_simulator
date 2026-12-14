@@ -1,6 +1,8 @@
 # Road Practice · תרגול נהיגה
 
-Regular drive starts on Dizengoff Street in central Tel Aviv. Explore a 1.90 × 2.28 km area or follow directions to Dizengoff Square, Meir Park, Rabin Square, Habima, Gordon Beach or Dizengoff Center. The other starting points and all nine practice exercises use the original fictional district.
+Free drive connects central Tel Aviv to the fictional Olive Quarter. From Dizengoff, select Marina or another Olive Quarter destination and follow the route east along Sderot David HaMelekh. For a short trip in the other direction, start at Olive Orchard, select Dizengoff Square and drive straight west through the junction. All nine practice exercises still start in the original district.
+
+The connection is fictional. [District coordinates](src/content/connection.ts) align the boulevard with a two-way road through the west wall of Olive Quarter. Each district retains its own local geometry, traffic and rules. [Connected navigation](src/sim/connected-navigation.ts) joins the two routes at the shared endpoint. When refreshing the map, check both approaches with `node --import tsx --test tests/connection.test.ts`.
 
 ![Approaching Dizengoff Square in the simulator](docs/verification/tel-aviv.jpg)
 
@@ -8,7 +10,7 @@ Regular drive starts on Dizengoff Street in central Tel Aviv. Explore a 1.90 × 
 
 See the [street references and cockpit previews](docs/tel-aviv-references.md) for photo coverage, traffic behavior and limitations.
 
-The local [map database](src/content/tel-aviv.json) is derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). It needs no runtime map service. East is positive X and south is positive Z, in metres from 32.0795° N, 34.774° E. The playable rectangle covers 4.33 km² including shoreline. Features crossing the boundary extend beyond the barriers for scenery.
+The local [map database](src/content/tel-aviv.json) is derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). It needs no runtime map service. East is positive X and south is positive Z, in metres from 32.0795° N, 34.774° E. The original Tel Aviv rectangle covers 4.33 km² including shoreline. Features crossing the boundary extend beyond the barriers for scenery.
 
 The importer reads street centerlines, directions, lane counts, widths, speed tags, crossings, signals, paths, building outlines, business names and green spaces. Missing dimensions and limits use estimates by road class and building size. Facades, balconies, parking, curb paint, sign placement, signal timing, landscaping and ambient traffic are simulated. Terrain is flat. The model omits some service roads, construction changes, turn restrictions and multipolygon details. Use it for simulation only. The city checks speed, one-way travel, red lights and contacts. The detailed exercise assessments are specific to the practice district.
 

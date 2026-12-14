@@ -1,5 +1,7 @@
+import { ConnectedNavigator } from './connected-navigation';
+import { boulevard, crossesLink, inDistrict, orchard } from '../content/connection';
 import { CityTraffic } from './city-traffic';
-import { CityNavigator, cityMatch, citySignals, nearby, start } from '../content/tel-aviv';
+import { cityMatch, citySignals, nearby, start } from '../content/tel-aviv';
 import { drillLayout } from './drills';
 import { BUILDINGS } from '../content/buildings';
 import { DISTRICT_STARTS, FREE_SPAWNS, NEIGHBORHOOD, SCENARIO_SPAWNS, type Road } from '../content/neighborhood';
@@ -7,7 +9,7 @@ import { STREET_FIXTURES } from '../content/street-fixtures';
 import { STOREFRONT_BODIES } from '../content/storefronts';
 import { createConditionTimeline } from './conditions';
 import { DT, circleContact, distance, dot, forward, minus, randomStream, rectangleContact, type Body } from './geometry';
-import { isPaved, matchRoad, Navigator } from './roads';
+import { isPaved, matchRoad } from './roads';
 import { RuleBook, type Emit } from './rules';
 import { TrafficSystem } from './traffic';
 import type { DriveEvent, DriverInput, PlayerSnapshot, SessionSpec, TickResult, TurnSignal, VehiclePose, WorldSnapshot } from './types';
@@ -39,7 +41,7 @@ export class Simulation {
   private player!: LearnerVehicle;
   private traffic!: TrafficSystem;
   private cityTraffic?: CityTraffic;
-  private navigator!: Navigator | CityNavigator;
+  private navigator!: ConnectedNavigator;
   private city = false;
   private rules!: RuleBook;
   private conditionsAt!: ReturnType<typeof createConditionTimeline>;
@@ -79,10 +81,9 @@ export class Simulation {
     this.conditionsAt = createConditionTimeline(spec);
     const conditions = this.conditionsAt(0);
     this.player = this.vehicleFactory(spawn, spec.transmission);
-    this.cityTraffic = this.city ? new CityTraffic(spec.seed) : undefined;
-    if (!this.city) this.traffic = new TrafficSystem(spec);
-    this.navigator = this.city ? new CityNavigator() : new Navigator();
-    this.navigator.select(spec.destination ?? null);
+    this.cityTraffic = undefined;
+    this.traffic = new TrafficSystem(spec);
+    this.navigator = new ConnectedNavigator(this.city, spec.destination ?? null);
     this.rules = new RuleBook();
     this.turnSignalSince = 0;
     this.turnSignalProgress = 0;
@@ -92,25 +93,48 @@ export class Simulation {
     const scene = spec.drill ? spec.drill + '-' + (spec.density ?? 'medium') : spec.mode;
     this.sessionId = `${this.city ? "tel-aviv" : NEIGHBORHOOD.id}-${NEIGHBORHOOD.version}-${scene}-${spec.seed}-${spec.transmission}`;
     this.match = this.city ? cityMatch(this.player.state) : matchRoad(this.player.state);
-    const signals = this.city ? citySignals(0, start) : this.traffic.signals;
-    this.cityTraffic?.step(start, signals, 0);
+    const weather = conditions.rain >= .36 ? 'rain' : 'dry';
     this.current = {
-      tick: 0, player: this.player.state, vehicles: this.cityTraffic?.vehicles ?? this.traffic.vehicles, pedestrians: this.cityTraffic?.pedestrians ?? this.traffic.pedestrians,
+      tick: 0, player: this.player.state, ...this.trafficAt(this.player.state, 0, weather),
       telAviv: this.city,
-      signals, weather: conditions.rain >= .36 ? 'rain' : 'dry', conditions,
+      weather, conditions,
       limit: this.match.road.limit, turnSignal: null,
       navigation: this.navigator.update(this.player.state, this.match, 0).guidance, crashed: false,
     };
   }
 
+  // Keep both populations visible on the approach and in the mirrors.
+  private trafficAt(player: PlayerSnapshot, tick: number, weather: string, signal?: TurnSignal) {
+    const near = distance(player, this.city ? boulevard : orchard) < 220;
+    if (tick && (!this.city || near)) {
+      this.traffic.step(tick, this.city ? inDistrict(player, false) : player, weather, signal);
+    }
+    const cityPlayer = this.city ? player : inDistrict(player, true);
+    const lights = this.city || near ? citySignals(tick, cityPlayer) : [];
+    if (this.city || near) {
+      this.cityTraffic ??= new CityTraffic(this.spec.seed);
+      this.cityTraffic.step(cityPlayer, lights, tick);
+    }
+    const local = this.city ? this.cityTraffic! : this.traffic;
+    const adjacent = this.city ? this.traffic : this.cityTraffic;
+    const vehicles = local.vehicles;
+    const pedestrians = local.pedestrians;
+    if (near && adjacent) {
+      const origin = inDistrict(player, !this.city);
+      for (const car of adjacent.vehicles) if (distance(origin, car) < 215) vehicles.push(inDistrict(car, this.city));
+      for (const person of adjacent.pedestrians) if (distance(origin, person) < 215) pedestrians.push(inDistrict(person, this.city));
+    }
+    return { signals: this.city ? lights : this.traffic.signals, vehicles, pedestrians };
+  }
+
   setDestination(id: string | null): void {
-    this.navigator.select(id);
+    this.navigator = new ConnectedNavigator(this.city, id);
     const { player, tick } = this.current;
     this.current = { ...this.current, navigation: this.navigator.update(player, this.match, tick).guidance };
   }
 
   step(input: DriverInput): TickResult {
-    const previous = this.current;
+    let previous = this.current;
     if (this.disposed || previous.crashed) return { tick: previous.tick, snapshot: previous, events: [] };
     const tick = previous.tick + 1;
     const events: DriveEvent[] = [];
@@ -122,14 +146,18 @@ export class Simulation {
     };
     const conditions = this.conditionsAt(tick);
     const weather = conditions.rain >= .36 ? 'rain' : 'dry';
-    if (!this.city) this.traffic.step(tick, previous.player, weather, previous.turnSignal?.direction);
-    const signals = this.city ? citySignals(tick, previous.player) : this.traffic.signals;
-    this.cityTraffic?.step(previous.player, signals, tick);
-    const vehicles = this.cityTraffic?.vehicles ?? this.traffic.vehicles;
-    const pedestrians = this.cityTraffic?.pedestrians ?? this.traffic.pedestrians;
-
     const wasPaved = this.city || isPaved(previous.player);
     this.player.step(input, weather, wasPaved, conditions.rain);
+    // Rebase at the shared road endpoint without restarting the vehicle or clock.
+    if (crossesLink(this.player.state, this.city)) {
+      this.city = !this.city;
+      this.player.setDistrict?.(this.city);
+      this.player.state = inDistrict(this.player.state, this.city);
+      previous = { ...previous, telAviv: this.city, player: inDistrict(previous.player, this.city) };
+      this.rules = new RuleBook();
+      this.navigator = new ConnectedNavigator(this.city, this.navigator.destination);
+    }
+    const { signals, vehicles, pedestrians } = this.trafficAt(previous.player, tick, weather, previous.turnSignal?.direction);
     const trial = this.city ? this.match : matchRoad(this.player.state, this.match.road);
     if (!this.city && wasPaved && !isPaved(this.player.state) && this.player.state.speed > 0.75) {
       // Jolt handles the wheel impact. Crossing the boundary with the car's
@@ -150,7 +178,10 @@ export class Simulation {
         (learner, actorId) => this.traffic.interference(learner, actorId, tick, weather));
     }
     const { guidance: navigation, arrived } = this.navigator.update(player, this.match, tick);
-    if (arrived && !crashed) emit('arrived', navigation?.destination);
+    if (arrived && !crashed) {
+      this.navigator = new ConnectedNavigator(this.city, null);
+      emit('arrived', navigation?.destination);
+    }
     const turnSignal = this.updateTurnSignal(previous, input.actions, tick, player);
     this.current = { telAviv: this.city, tick, player, vehicles, pedestrians, signals, weather, conditions, limit, turnSignal, navigation, crashed };
     return { tick, snapshot: this.current, events };

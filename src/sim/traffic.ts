@@ -238,6 +238,7 @@ interface CrossingWalker {
   across: number;
   pace: number;
   crossingSpeed: number;
+  paused?: boolean;
   blockedByPlayer?: boolean;
   lookTicks: number;
   startTick: number;
@@ -430,11 +431,12 @@ export class TrafficSystem {
   private clearanceTicks = 0;
   private currentSignals: SignalSnapshot[];
   private playerSignal?: TurnSignal;
-  private readonly sidewalks: readonly SidewalkRoute[];
+  private readonly sidewalks: { route: SidewalkRoute; paused: number; person: PedestrianSnapshot }[];
 
   constructor(private readonly spec: SessionSpec) {
     this.currentSignals = signalsAt(0, signalMode(spec), spec.seed);
-    this.sidewalks = sidewalkRoutes.filter(route => spec.mode === 'free' || route.mode === spec.mode);
+    this.sidewalks = sidewalkRoutes.filter(route => spec.mode === 'free' || route.mode === spec.mode)
+      .map(route => ({ route, paused: 0, person: sidewalkPedestrian(route, 0) }));
     const random = randomStream(spec.seed ^ 0xc6cb95e1);
     const driverRandom = randomStream(spec.seed ^ 0x367ba2e1);
     const pedestrianRandom = randomStream(spec.seed ^ 0x3296ec9e);
@@ -561,12 +563,12 @@ export class TrafficSystem {
     const crossings: PedestrianSnapshot[] = this.walkers.map(walker => {
       const { state } = walker;
       const point = walkerPoint(walker);
-      const resting = state === 'waitingToCross' || state === 'clear' || this.tick < walker.startTick;
+      const resting = state === 'waitingToCross' || state === 'clear' || walker.paused || this.tick < walker.startTick;
       const speed = resting ? 0 : state === 'crossing' ? walker.crossingSpeed : walker.pace;
       return { id: walker.id, ...point, color: walker.color, speed, heading: walker.heading, state,
         blockedByPlayer: walker.blockedByPlayer };
     });
-    return crossings.concat(this.sidewalks.map(route => sidewalkPedestrian(route, this.tick)),
+    return crossings.concat(this.sidewalks.map(walk => walk.person),
       this.spec.mode === 'free' ? sidewalkGatherings : []);
   }
 
@@ -654,7 +656,17 @@ export class TrafficSystem {
       bodies[index] = { ...pose(car), ...VEHICLE_FOOTPRINT };
     }
 
+    for (const walk of this.sidewalks) {
+      const next = sidewalkPedestrian(walk.route, tick - walk.paused);
+      if (pedestrianHazard(player, walk.person, next, next.heading, next.speed)) {
+        walk.paused++;
+        walk.person = { ...walk.person, speed: 0 };
+      } else {
+        walk.person = next;
+      }
+    }
     for (const walker of this.walkers) {
+      walker.paused = false;
       walker.blockedByPlayer = false;
       if (tick >= walker.startTick) this.stepWalker(walker, tick, player, bodies);
       const facing = walker.state === 'crossing' || walker.state === 'waitingToCross'
@@ -676,17 +688,21 @@ export class TrafficSystem {
       }
       return;
     }
-    if (walker.state === 'walkingAlong') {
-      walker.approach = approach(walker.approach, walker.sidewalkDistance, walker.pace * DT);
+    if (walker.state === 'walkingAlong' || walker.state === 'approachingCurb') {
+      const goal = walker.state === 'walkingAlong' ? walker.sidewalkDistance : 0;
+      const next = approach(walker.approach, goal, walker.pace * DT);
+      const heading = walker.crossing.heading + (walker.walkDirection < 0 ? Math.PI : 0);
+      walker.paused = !!pedestrianHazard(player, walkerPoint(walker), walkerPoint(walker, 0, next), heading, walker.pace);
+      if (walker.paused) return;
+      walker.approach = next;
+      if (walker.state === 'approachingCurb') {
+        if (next === 0) walker.state = 'waitingToCross';
+        return;
+      }
       if (walker.approach === walker.sidewalkDistance) {
         walker.state = 'clear';
         walker.startTick = tick + walker.pauseTicks;
       }
-      return;
-    }
-    if (walker.state === 'approachingCurb') {
-      walker.approach = approach(walker.approach, 0, walker.pace * DT);
-      if (walker.approach === 0) walker.state = 'waitingToCross';
       return;
     }
     if (walker.state === 'waitingToCross') {
@@ -705,9 +721,11 @@ export class TrafficSystem {
     const danger = pedestrianGapBlocked(walker.crossing, player, player.signedSpeed, 2.5);
     walker.crossingSpeed = approach(walker.crossingSpeed, danger ? 1.76 : walker.pace, 1.6 * DT);
     const next = walker.across + walker.crossingSpeed * DT;
-    if (distance(player, walker.crossing) < 10 &&
-        circleContact({ ...player, ...VEHICLE_FOOTPRINT }, walkerPoint(walker, next), .48)) {
-      walker.blockedByPlayer = true;
+    const heading = walker.crossing.heading - walker.side * Math.PI / 2;
+    const hazard = pedestrianHazard(player, walkerPoint(walker), walkerPoint(walker, next), heading, walker.pace);
+    if (hazard) {
+      // Only an actual obstruction counts as a blocked crossing for scoring.
+      walker.blockedByPlayer = hazard === 'blocked';
       walker.crossingSpeed = 0;
       return;
     }
@@ -859,22 +877,22 @@ export class TrafficSystem {
       }
     }
 
-    for (const crossingActor of player ? [...all, player] : all) {
+    if (player) target = Math.min(target, playerConflictSpeed(car, own, player, grip));
+
+    for (const crossingActor of all) {
       if (crossingActor.id === own.id || distance(own, crossingActor) >= 24) continue;
-      const learner = crossingActor === player;
       // Vehicles already circulating have priority over movers on the entry leg.
       // The ordinary following check still responds to vehicles that reached the ring.
-      if (!learner && Math.hypot(own.x, own.z) <= 14.5 && Math.hypot(crossingActor.x, crossingActor.z) > 14.5) continue;
+      if (Math.hypot(own.x, own.z) <= 14.5 && Math.hypot(crossingActor.x, crossingActor.z) > 14.5) continue;
       const headingDifference = angleDelta(crossingActor.heading, own.heading);
       const turningLeft = angleDelta(lookAhead.heading, own.heading) < -0.12;
       const priorityFromRight = Math.sin(headingDifference) < -0.32;
       const opposingPriority = turningLeft && Math.cos(headingDifference) < -0.65;
-      if (!learner && !priorityFromRight && !opposingPriority) continue;
+      if (!priorityFromRight && !opposingPriority) continue;
 
       // Evaluate the front corners at the occupied and soon-to-be occupied points.
-      const reversing = learner && player.signedSpeed < -.1;
-      const motionHeading = crossingActor.heading + (reversing ? Math.PI : 0);
-      const actorSpeed = learner ? Math.abs(player.signedSpeed) : crossingActor.speed;
+      const motionHeading = crossingActor.heading;
+      const actorSpeed = crossingActor.speed;
       const stationary = actorSpeed < 0.12;
       for (const predictionTime of stationary ? [0] : [0, 0.3, 0.65, 1.0]) {
         const future = offset(crossingActor, motionHeading, 1.9 + actorSpeed * predictionTime);
@@ -908,6 +926,48 @@ export class TrafficSystem {
   }
 }
 
+// During a short interval the player's straight-line sweep is itself a rectangle.
+// Signed displacement handles reversing without changing the vehicle orientation.
+function playerSweep(player: PlayerSnapshot, from: number, to: number) {
+  return {
+    id: player.id, heading: player.heading, width: VEHICLE_WIDTH,
+    length: VEHICLE_LENGTH + Math.abs(player.signedSpeed) * (to - from),
+    ...offset(player, player.heading, player.signedSpeed * (from + to) / 2),
+  };
+}
+
+function playerConflictSpeed(car: TrafficCar, own: VehiclePose, player: PlayerSnapshot, grip: number): number {
+  const range = Math.max(12, car.speed ** 2 / (2 * grip) + car.speed * 1.1 + 6);
+  const horizon = 3;
+  const speed = Math.abs(player.signedSpeed);
+  if (distance(own, player) > range + VEHICLE_DIAGONAL + speed * horizon) return Infinity;
+
+  // Check both bumpers through bends. At low speed allow for pulling away
+  // so a stopped driver still looks for crossing traffic before restarting.
+  const sample = .35;
+  const motionHeading = player.heading + (player.signedSpeed < 0 ? Math.PI : 0);
+  for (let ahead = 0; ahead <= range; ahead += sample) {
+    const next = car.track.at(car.position + ahead);
+    // A vehicle following us is not a crossing hazard. Leave same-direction
+    // spacing to the headway controller while the road stays straight.
+    if (speed >= .3 && Math.cos(next.heading - motionHeading) > .95 &&
+        Math.cos(next.heading - own.heading) > .985) continue;
+    const arrival = ahead / Math.max(car.speed, Math.sqrt(ahead), 1);
+    const from = speed < .3 ? 0 : Math.max(0, arrival - .8);
+    const to = speed < .3 ? 0 : Math.min(horizon, arrival + 1.05);
+    if (from > to) break;
+    if (distance(next, player) > VEHICLE_DIAGONAL + speed * to) continue;
+    const obstacle = playerSweep(player, from, to);
+    if (!rectangleContact({ ...next, id: car.id, ...VEHICLE_FOOTPRINT }, obstacle)) continue;
+
+    // Leave a standstill gap and account for the speed controller's braking lag.
+    const gap = Math.max(0, ahead - sample - 1.5);
+    const lag = .4 * grip;
+    return Math.min(1.7 * gap, Math.sqrt(lag ** 2 + 2 * grip * gap) - lag);
+  }
+  return Infinity;
+}
+
 // Market is a T junction. Include the west entry beyond its setback
 // crosswalk and allow a rear bumper to clear the 8 m wide cross street.
 function inMarketJunction({ x, z }: Point): boolean {
@@ -918,12 +978,29 @@ function stoppingTarget(gap: number, grip: number): number {
   return gap <= 0 ? 0 : Math.min(0.65 + gap * 0.8, Math.sqrt(2 * grip * gap));
 }
 
-function walkerPoint(walker: CrossingWalker, across = walker.across): Point {
+function pedestrianHazard(
+  player: PlayerSnapshot, current: Point, next: Point, heading: number, pace: number,
+): 'blocked' | 'approaching' | undefined {
+  if (distance(current, player) > 5 + Math.abs(player.signedSpeed)) return;
+  const body = playerSweep(player, 0, 0);
+  const contact = circleContact(body, next, .95);
+  if (contact && contact.depth >= (circleContact(body, current, .95)?.depth ?? 0)) return 'blocked';
+  if (Math.abs(player.signedSpeed) < .3) return;
+  // Pause before entering the vehicle's path. If already in its path,
+  // keep moving to get clear instead of freezing in front of the driver.
+  for (let i = 1; i <= 4; i++) {
+    const sweep = playerSweep(player, (i - 1) / 4, i / 4);
+    if (circleContact(sweep, current, .55)) return;
+    if (circleContact(sweep, offset(current, heading, pace * i / 4), .55)) return 'approaching';
+  }
+}
+
+function walkerPoint(walker: CrossingWalker, across = walker.across, approach = walker.approach): Point {
   const { crossing, side } = walker;
   // Walk inside the line of bollards, then step up to the curb at the stripes.
-  const inset = .55 + .45 * Math.min(1, Math.abs(walker.approach));
+  const inset = .55 + .45 * Math.min(1, Math.abs(approach));
   const curb = offset(crossing, crossing.heading + Math.PI / 2, side * (crossing.width / 2 + inset - across));
-  return offset(curb, crossing.heading, walker.approach);
+  return offset(curb, crossing.heading, approach);
 }
 
 function pedestrianGapBlocked(crossing: Crossing, vehicle: VehiclePose, speed = vehicle.speed, horizon = 4.3): boolean {

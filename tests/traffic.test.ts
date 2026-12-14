@@ -254,3 +254,71 @@ test('a car queued at the Market west line does not launch on amber', () => {
     assert(car.speed < .1);
   }
 });
+
+test('drivers brake for a rear bumper blocking the junction, queue, and restart when clear', () => {
+  const footprint = { width: VEHICLE_WIDTH, length: VEHICLE_LENGTH };
+  for (const weather of ['dry', 'rain'] as const) {
+    const traffic = new TrafficSystem({ mode: 'intersection', transmission: 'automatic', seed: 1 });
+    // The learner's centre and nose have passed the westbound lane.
+    const player = { ...distantLearner, x: -86.2, z: -4.35 };
+    let previous = traffic.vehicles[0];
+    for (let tick = 1; tick <= 840; tick++) {
+      traffic.step(tick, player, weather);
+      const [lead, follower] = traffic.vehicles;
+      assert(previous.speed - lead.speed <= 7 / 60 + 1e-6, 'stopped by the contact guard');
+      assert(lead.x - VEHICLE_LENGTH / 2 > player.x + VEHICLE_WIDTH / 2 + 1);
+      assert(!rectangleContact({ ...lead, ...footprint }, { ...follower, ...footprint }));
+      previous = lead;
+    }
+    assert(traffic.vehicles.every(car => car.speed < .1 && car.brake));
+    assert(previous.x < -80);
+    for (let tick = 841; tick <= 1140; tick++) traffic.step(tick, distantLearner, weather);
+    assert(traffic.vehicles[0].z > 1);
+    assert(traffic.vehicles[1].speed > 1);
+  }
+});
+
+test('cross traffic anticipates a moving learner from either gear before lane entry', () => {
+  for (const signedSpeed of [5, -5]) {
+    const traffic = new TrafficSystem({ mode: 'intersection', transmission: 'automatic', seed: 1 });
+    const player = { ...distantLearner, x: -76, heading: signedSpeed > 0 ? 0 : Math.PI,
+      signedSpeed, speed: 5, brake: 0 };
+    for (let tick = 1; tick <= 480; tick++) {
+      player.z = 21 - tick * 5 / 60;
+      traffic.step(tick, player, 'dry');
+      const lead = traffic.vehicles[0];
+      if (tick === 180) assert(lead.brake && lead.speed < 8.5);
+      if (Math.abs(player.z + 1.8) < 3) assert(lead.x > player.x + 4);
+    }
+    assert(traffic.vehicles[0].x < player.x);
+  }
+});
+
+test('a sidewalk pedestrian pauses for the learner and resumes without jumping ahead', () => {
+  const traffic = new TrafficSystem({ mode: 'intersection', transmission: 'automatic', seed: 1 });
+  const walker = () => traffic.pedestrians.find(person => person.id.startsWith('sidewalk-'))!;
+  const start = walker();
+  const player = { ...distantLearner, ...offset(start, start.heading, 5) };
+  for (let tick = 1; tick <= 300; tick++) traffic.step(tick, player, 'dry');
+  const paused = walker();
+  assert.equal(paused.speed, 0);
+  assert(paused.z > start.z && player.z - paused.z > VEHICLE_LENGTH / 2 + .8);
+  traffic.step(301, distantLearner, 'dry');
+  assert(walker().speed > 0 && walker().z > paused.z && walker().z - paused.z < .03);
+});
+
+test('a committed pedestrian pauses before walking into the path of an approaching car', () => {
+  const traffic = new TrafficSystem({ mode: 'roundabout', transmission: 'automatic', seed: 13 });
+  const walker = () => traffic.pedestrians[0];
+  let tick = 0;
+  while (walker().state !== 'crossing' && tick < 900) traffic.step(++tick, distantLearner, 'dry');
+  const start = walker();
+  assert.equal(start.state, 'crossing');
+  const player = { ...distantLearner, x: start.x - 2, z: start.z + 7, speed: 7, signedSpeed: 7, brake: 0 };
+  traffic.step(++tick, player, 'dry');
+  assert.equal(walker().speed, 0);
+  assert.equal(walker().blockedByPlayer, false);
+  assert.equal(walker().x, start.x);
+  traffic.step(++tick, distantLearner, 'dry');
+  assert(walker().x < start.x);
+});

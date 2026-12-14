@@ -174,7 +174,7 @@ try {
           }, rgb);
           assert(await mapHasColor([69, 198, 255]), 'missing player arrow');
           if (mode === 'free') {
-            await page.locator('.drive-screen select[name="destination"]').selectOption('school');
+            await page.locator('.drive-screen select[name="destination"]').selectOption('dizengoff');
             await page.locator('.navigation').waitFor();
             assert(await mapHasColor([255, 207, 83]), 'missing route');
             assert(await mapHasColor([255, 171, 98]), 'missing destination');

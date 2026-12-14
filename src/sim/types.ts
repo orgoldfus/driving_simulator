@@ -19,7 +19,7 @@ export interface SessionSpec {
   mode: Mode;
   transmission: Transmission;
   seed: number;
-  start?: keyof typeof import('../content/neighborhood').DISTRICT_STARTS;
+  start?: 'tel-aviv' | keyof typeof import('../content/neighborhood').DISTRICT_STARTS;
   destination?: string | null;
   weather?: Weather;
 }
@@ -90,6 +90,7 @@ export interface NavigationSnapshot {
 }
 
 export interface WorldSnapshot {
+  telAviv?: boolean;
   player: PlayerSnapshot;
   vehicles: readonly VehiclePose[];
   pedestrians: readonly PedestrianSnapshot[];

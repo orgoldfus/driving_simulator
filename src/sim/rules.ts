@@ -1,3 +1,4 @@
+import { controlsById } from '../content/tel-aviv';
 import { NEIGHBORHOOD, type Crossing, type Junction } from '../content/neighborhood';
 import { angleBetween, distance, dot, forward, minus, offset, project, right } from './geometry';
 import { requiresStop } from './signals';
@@ -102,6 +103,16 @@ export class RuleBook {
       emit('speeding', undefined, { kmh, limit });
     }
     if (kmh < limit - 1) this.speeding = false;
+    if (previous.telAviv) {
+      for (const { id, phase } of signals) {
+        const control = controlsById.get(id);
+        if (control && requiresStop(phase) && enteredLine(previous.player, player, control.line, control.heading, control.laneWidth)) {
+          emit('redLight', id, { phase, kmh });
+          break;
+        }
+      }
+      return;
+    }
 
     for (const control of NEIGHBORHOOD.controls) {
       const oldDepth = frontDepth(previous.player, control.line, control.heading);

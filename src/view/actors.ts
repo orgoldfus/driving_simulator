@@ -130,6 +130,8 @@ const canopyProfile = [
   [.65, .68, .96, 1.425], [1.05, .70, .92, 1.32], [1.64, .73, .90, .97],
 ] as const
 const canopyShape = loft(canopyProfile)
+export const distantBody = bodyShape
+export const distantGlass = canopyShape
 
 type Profile = readonly (readonly [number, number, number, number])[]
 type PanelSlice = readonly [z: number, bottom: number, top: number]
@@ -242,7 +244,35 @@ export function createVehicle(color: string, id = '', parked = false) {
   const beam = parked ? undefined : roadBeam()
   const wheelRadius = style === 'crossover' ? .384 : .349
   const enamel = material(color, .24)
-  enamel.metalness = .14
+  enamel.name = 'enamel'
+  enamel.metalness = .24
+  enamel.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      vec3 ray = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
+      float sky = smoothstep(.04,.3,ray.y);
+      float edge = pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
+      float highlight = 1. - smoothstep(.0,.025,abs(ray.y-.15));
+      outgoingLight += hemisphereLights[0].skyColor * (.025 + edge*.22) * (sky + highlight*.55);
+      #include <opaque_fragment>`)
+  }
+  if (id.includes('taxi')) {
+    place(staticBody, rounded, rubber, 0, 1.479, -.1, .51, .045, .205)
+    place(staticBody, rounded, amber, 0, 1.567, -.1, .44, .14, .16)
+    const taxi = texture(128,40,c=>{
+      c.fillStyle='#ffc134'; c.fillRect(0,0,128,40)
+      c.fillStyle='#1c2126'; c.font='bold 36px Arial'; c.textAlign='center'; c.fillText('TAXI',64,34)
+    })
+    const badge = new T.MeshStandardMaterial({map:taxi})
+    for (const sign of [-1,1]) place(staticBody,flat,badge,0,1.57,-.1+sign*.082,.4,.125,1,sign<0?Math.PI:0)
+  }
+  // Lamp lenses, high brake strip, exhaust trim and rear reflectors.
+  for (const sign of [-1,1]) {
+    place(staticBody, rounded, chrome, sign*.59,.378,2.067,.22,.065,.052)
+    place(staticBody, rounded, seal, sign*.59,.378,2.098,.18,.042,.022)
+    place(staticBody, rounded, unlitLamp, sign*.618,.695,2.048,.25,.038,.063,sign*.16)
+    place(staticBody, rounded, daytimeLamp, sign*.61,.813,-2.04,.366,.024,.101,-sign*.16)
+  }
+
   // Recessed intake, bumper trim and badge sit just outside the lofted shell.
   place(staticBody, rounded, seal, 0,.698,-2.075,.78,.138,.042)
   place(staticBody, rounded, rubber, 0,.424,-2.067,1.2,.122,.063)
@@ -335,11 +365,13 @@ export function createVehicle(color: string, id = '', parked = false) {
   }
   place(staticBody, rounded, rubber, 0, .566, -2.056, .59, .166, .059)
   const plate = licensePlate(id)
+  plate.name = 'plate'
   place(staticBody, box, plate, 0, .56, -2.099, .48, .12, .027)
   place(staticBody, box, plate, 0, .61, 2.074, .48, .12, .027)
   const taillights = [-1, 1].map(side => place(model, rounded, tail, side * .594,
     style === 'van' ? .96 : .787, 2.017, style === 'van' ? .19 : .396,
     style === 'van' ? .28 : .105, .10, side * .20))
+  if (!parked) taillights.push(place(model,box,tail,0,style==='van'?1.63:style==='crossover'?1.455:1.308,1.245,.48,.032,.052))
   if (style === 'saloon' && id.includes('ev')) {
     taillights.push(place(model, rounded, tail, 0, .782, 2.068, 1.36, .031, .025))
   }
@@ -350,7 +382,8 @@ export function createVehicle(color: string, id = '', parked = false) {
     place(staticBody, rounded, enamel, 0, 1.18, .82, 1.43, .59, 1.58)
     place(staticBody, rounded, seal, 0, 1.13, 1.613, .025, .53, .023)
   }
-  place(staticBody, rounded, under, 0, .034, 0, 1.89, .008, 4.07)
+  place(staticBody, rounded, under, 0, .034, 0, 1.94, .008, 4.13)
+  place(staticBody, rounded, under, 0, .042, 0, 1.63, .008, 3.85)
   batch(staticBody)
   if (style !== 'hatch') {
     for (const child of staticBody.children) {
@@ -375,6 +408,7 @@ export function createVehicle(color: string, id = '', parked = false) {
   if (parked) batch(model)
   return {
     model,
+    repaint(nextColor: string) { enamel.color.set(nextColor) },
     update(braking: boolean, distance: number, wet: boolean, lowLight = 0,
       wheelAngle = 0, indicator?: TurnSignal, seconds = 0) {
       if (parked) return

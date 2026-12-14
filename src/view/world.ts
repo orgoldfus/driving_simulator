@@ -699,13 +699,13 @@ function labelSurface(draw: (ctx: CanvasRenderingContext2D) => void) {
   return new T.MeshBasicMaterial({ map: texture(128, 128, draw), transparent: true, side: T.FrontSide, alphaTest: .05 })
 }
 
-const speedSign = (speed: number) => labelSurface(ctx => {
+export const speedSign = (speed: number) => labelSurface(ctx => {
   ctx.fillStyle = '#faf6e6'; ctx.strokeStyle = '#c43634'; ctx.lineWidth = 12
   ctx.beginPath(); ctx.arc(64, 64, 55, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
   ctx.fillStyle = '#262927'; ctx.font = 'bold 49px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(speed), 64, 66)
 })
 
-function makeSigns() {
+export function makeSigns() {
   const triangle = labelSurface(ctx => {
     ctx.fillStyle = '#f7efdf'; ctx.strokeStyle = '#c53c37'; ctx.lineWidth = 12; ctx.lineJoin = 'round'
     ctx.beginPath(); ctx.moveTo(11, 25); ctx.lineTo(117, 25); ctx.lineTo(64, 113); ctx.closePath(); ctx.fill(); ctx.stroke()

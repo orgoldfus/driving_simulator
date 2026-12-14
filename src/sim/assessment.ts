@@ -175,6 +175,7 @@ export class Assessment {
       this.meters -= 100;
       this.overspeed = this.contact = false;
     }
+    if (snapshot.telAviv) return this.findings;
     if (!snapshot.crashed) {
       let crossedStop = false;
       for (const c of NEIGHBORHOOD.controls) {

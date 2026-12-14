@@ -1,3 +1,5 @@
+import { CityTraffic } from './city-traffic';
+import { CityNavigator, cityMatch, citySignals, nearby, start } from '../content/tel-aviv';
 import { drillLayout } from './drills';
 import { BUILDINGS } from '../content/buildings';
 import { DISTRICT_STARTS, FREE_SPAWNS, NEIGHBORHOOD, SCENARIO_SPAWNS, type Road } from '../content/neighborhood';
@@ -36,7 +38,9 @@ export class Simulation {
   private spec!: SessionSpec;
   private player!: LearnerVehicle;
   private traffic!: TrafficSystem;
-  private navigator!: Navigator;
+  private cityTraffic?: CityTraffic;
+  private navigator!: Navigator | CityNavigator;
+  private city = false;
   private rules!: RuleBook;
   private conditionsAt!: ReturnType<typeof createConditionTimeline>;
   private current!: WorldSnapshot;
@@ -69,13 +73,15 @@ export class Simulation {
     this.disposed = false;
     this.spec = { ...spec };
     const variation = randomStream(spec.seed ^ 0x92659cb7);
-    const spawn = spec.drill ? drillLayout(spec).spawn : spec.mode !== 'free' ? SCENARIO_SPAWNS[spec.mode]
+    this.city = spec.start === 'tel-aviv';
+    const spawn = spec.start === 'tel-aviv' ? start : spec.drill ? drillLayout(spec).spawn : spec.mode !== 'free' ? SCENARIO_SPAWNS[spec.mode]
       : spec.start ? DISTRICT_STARTS[spec.start] : FREE_SPAWNS[Math.floor(variation() * FREE_SPAWNS.length)];
     this.conditionsAt = createConditionTimeline(spec);
     const conditions = this.conditionsAt(0);
     this.player = this.vehicleFactory(spawn, spec.transmission);
-    this.traffic = new TrafficSystem(spec);
-    this.navigator = new Navigator();
+    this.cityTraffic = this.city ? new CityTraffic(spec.seed) : undefined;
+    if (!this.city) this.traffic = new TrafficSystem(spec);
+    this.navigator = this.city ? new CityNavigator() : new Navigator();
     this.navigator.select(spec.destination ?? null);
     this.rules = new RuleBook();
     this.turnSignalSince = 0;
@@ -84,11 +90,14 @@ export class Simulation {
     this.wrongWay = false;
     this.contactTicks.clear();
     const scene = spec.drill ? spec.drill + '-' + (spec.density ?? 'medium') : spec.mode;
-    this.sessionId = `${NEIGHBORHOOD.id}-${NEIGHBORHOOD.version}-${scene}-${spec.seed}-${spec.transmission}`;
-    this.match = matchRoad(this.player.state);
+    this.sessionId = `${this.city ? "tel-aviv" : NEIGHBORHOOD.id}-${NEIGHBORHOOD.version}-${scene}-${spec.seed}-${spec.transmission}`;
+    this.match = this.city ? cityMatch(this.player.state) : matchRoad(this.player.state);
+    const signals = this.city ? citySignals(0, start) : this.traffic.signals;
+    this.cityTraffic?.step(start, signals, 0);
     this.current = {
-      tick: 0, player: this.player.state, vehicles: this.traffic.vehicles, pedestrians: this.traffic.pedestrians,
-      signals: this.traffic.signals, weather: conditions.rain >= .36 ? 'rain' : 'dry', conditions,
+      tick: 0, player: this.player.state, vehicles: this.cityTraffic?.vehicles ?? this.traffic.vehicles, pedestrians: this.cityTraffic?.pedestrians ?? this.traffic.pedestrians,
+      telAviv: this.city,
+      signals, weather: conditions.rain >= .36 ? 'rain' : 'dry', conditions,
       limit: this.match.road.limit, turnSignal: null,
       navigation: this.navigator.update(this.player.state, this.match, 0).guidance, crashed: false,
     };
@@ -113,15 +122,16 @@ export class Simulation {
     };
     const conditions = this.conditionsAt(tick);
     const weather = conditions.rain >= .36 ? 'rain' : 'dry';
-    this.traffic.step(tick, previous.player, weather, previous.turnSignal?.direction);
-    const signals = this.traffic.signals;
-    const vehicles = this.traffic.vehicles;
-    const pedestrians = this.traffic.pedestrians;
+    if (!this.city) this.traffic.step(tick, previous.player, weather, previous.turnSignal?.direction);
+    const signals = this.city ? citySignals(tick, previous.player) : this.traffic.signals;
+    this.cityTraffic?.step(previous.player, signals, tick);
+    const vehicles = this.cityTraffic?.vehicles ?? this.traffic.vehicles;
+    const pedestrians = this.cityTraffic?.pedestrians ?? this.traffic.pedestrians;
 
-    const wasPaved = isPaved(previous.player);
+    const wasPaved = this.city || isPaved(previous.player);
     this.player.step(input, weather, wasPaved, conditions.rain);
-    const trial = matchRoad(this.player.state, this.match.road);
-    if (wasPaved && !isPaved(this.player.state) && this.player.state.speed > 0.75) {
+    const trial = this.city ? this.match : matchRoad(this.player.state, this.match.road);
+    if (!this.city && wasPaved && !isPaved(this.player.state) && this.player.state.speed > 0.75) {
       // Jolt handles the wheel impact. Crossing the boundary with the car's
       // center must not apply a second impulse or erase lateral velocity.
       this.contact(tick, 'curb', this.player.state.speed * 0.2, false, emit);
@@ -129,7 +139,7 @@ export class Simulation {
 
     const crashed = this.resolveContacts(tick, previous.player, vehicles, pedestrians, emit);
     const player = this.player.state;
-    this.match = matchRoad(player, trial.road);
+    this.match = this.city ? cityMatch(player, trial.road) : matchRoad(player, trial.road);
     const limit = this.match.road.limit;
     const wrongWay = !!this.match.road.oneWay && player.signedSpeed * Math.cos(player.heading - this.match.heading) < -1
       && this.match.progress > .08 && this.match.progress < .92;
@@ -142,7 +152,7 @@ export class Simulation {
     const { guidance: navigation, arrived } = this.navigator.update(player, this.match, tick);
     if (arrived && !crashed) emit('arrived', navigation?.destination);
     const turnSignal = this.updateTurnSignal(previous, input.actions, tick, player);
-    this.current = { tick, player, vehicles, pedestrians, signals, weather, conditions, limit, turnSignal, navigation, crashed };
+    this.current = { telAviv: this.city, tick, player, vehicles, pedestrians, signals, weather, conditions, limit, turnSignal, navigation, crashed };
     return { tick, snapshot: this.current, events };
   }
 
@@ -194,7 +204,8 @@ export class Simulation {
     const chassis = body(player);
     const own = forward(player.heading);
     const velocity = { x: (player.x - previous.x) / DT, z: (player.z - previous.z) / DT };
-    for (const obstacle of [...STATIC_BODIES, ...vehicles.map(vehicleCollider)]) {
+    const obstacles: readonly Collider[] = [...(this.city ? nearby(player) : STATIC_BODIES), ...vehicles.map(vehicleCollider)]
+    for (const obstacle of obstacles) {
       const circular = obstacle.shape === 'circle';
       const radius = circular ? obstacle.width / 2 : Math.hypot(obstacle.width, obstacle.length) / 2;
       if (distance(chassis, obstacle) > radius + CHASSIS_RADIUS) continue;
@@ -240,5 +251,5 @@ export class Simulation {
 }
 
 export function activeRoad(snapshot: WorldSnapshot): Road {
-  return matchRoad(snapshot.player).road;
+  return (snapshot.telAviv ? cityMatch(snapshot.player) : matchRoad(snapshot.player)).road;
 }

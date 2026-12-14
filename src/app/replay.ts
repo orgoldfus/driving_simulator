@@ -1,3 +1,4 @@
+import { streets, parked as cityParked } from '../content/tel-aviv'
 import { BUILDINGS } from '../content/buildings'
 import { NEIGHBORHOOD, PARKING_BAYS } from '../content/neighborhood'
 import { clamp, DT } from '../sim/geometry'
@@ -119,65 +120,70 @@ function draw(ctx: CanvasRenderingContext2D, frames: Sample[], index: number, pa
     ctx.lineWidth = width
     ctx.stroke()
   }
-  const { roads, crossings, parked, obstacles } = NEIGHBORHOOD
-  ctx.lineJoin = ctx.lineCap = 'round'
-  for (const road of roads) line(road.points, '#819186', road.width + 2.1)
-  for (const road of roads) line(road.points, '#333e43', road.width)
-  for (const bay of PARKING_BAYS) {
-    at(bay, bay.heading, () => {
-      ctx.fillStyle = '#333e43'
-      ctx.fillRect(-bay.width/2, -bay.length/2, bay.width, bay.length)
+  if (state.telAviv) {
+    ctx.lineCap = ctx.lineJoin = 'round'
+    for (const road of streets) line(road.points, '#333e43', road.width)
+  } else {
+    const { roads, crossings, obstacles } = NEIGHBORHOOD
+    ctx.lineJoin = ctx.lineCap = 'round'
+    for (const road of roads) line(road.points, '#819186', road.width + 2.1)
+    for (const road of roads) line(road.points, '#333e43', road.width)
+    for (const bay of PARKING_BAYS) {
+      at(bay, bay.heading, () => {
+        ctx.fillStyle = '#333e43'
+        ctx.fillRect(-bay.width/2, -bay.length/2, bay.width, bay.length)
+      })
+    }
+    for (const road of roads) {
+      if (road.oneWay || road.points.length !== 2) continue
+      const [a,b] = road.points
+      const length = Math.hypot(b.x-a.x, b.z-a.z)
+      if (length < 12) continue
+      at(a, Math.atan2(b.z-a.z, b.x-a.x), () => {
+        const stripe = (z: number) => line([{x:4,z}, {x:length-4,z}], '#b9c3bb', .12)
+        if (road.lanesPerDirection) { stripe(-.16); stripe(.16) }
+        ctx.setLineDash([2.2, 2.5])
+        if (road.lanesPerDirection) { stripe(-road.width/4); stripe(road.width/4) }
+        else stripe(0)
+      })
+    }
+    for (const item of [...obstacles, ...BUILDINGS]) {
+      const range = 54 + (item.width + item.length) / 2
+      if (Math.abs(item.x - player.x) > range || Math.abs(item.z - player.z) > range) continue
+      if (item.kind === 'island') disc(item, item.width/2, '#607b54')
+      else at(item, item.heading, () => {
+        ctx.fillStyle = item.id === 'marina-basin' ? '#387e91' : '#65716a'
+        ctx.fillRect(-item.width/2, -item.length/2, item.width, item.length)
+        ctx.strokeStyle = '#859087'
+        ctx.lineWidth = .14
+        ctx.strokeRect(-item.width/2, -item.length/2, item.width, item.length)
+      })
+    }
+    for (const c of crossings) at(c, c.heading, () => {
+      ctx.fillStyle = '#b0b9b7'
+      for (let x = .3; x < c.width-.4; x += .9) ctx.fillRect(x-c.width/2, -c.length/2, .48, c.length)
     })
-  }
-  for (const road of roads) {
-    if (road.oneWay || road.points.length !== 2) continue
-    const [a,b] = road.points
-    const length = Math.hypot(b.x-a.x, b.z-a.z)
-    if (length < 12) continue
-    at(a, Math.atan2(b.z-a.z, b.x-a.x), () => {
-      const stripe = (z: number) => line([{x:4,z}, {x:length-4,z}], '#b9c3bb', .12)
-      if (road.lanesPerDirection) { stripe(-.16); stripe(.16) }
-      ctx.setLineDash([2.2, 2.5])
-      if (road.lanesPerDirection) { stripe(-road.width/4); stripe(road.width/4) }
-      else stripe(0)
-    })
-  }
-  for (const item of [...obstacles, ...BUILDINGS]) {
-    const range = 54 + (item.width + item.length) / 2
-    if (Math.abs(item.x - player.x) > range || Math.abs(item.z - player.z) > range) continue
-    if (item.kind === 'island') disc(item, item.width/2, '#607b54')
-    else at(item, item.heading, () => {
-      ctx.fillStyle = item.id === 'marina-basin' ? '#387e91' : '#65716a'
-      ctx.fillRect(-item.width/2, -item.length/2, item.width, item.length)
-      ctx.strokeStyle = '#859087'
-      ctx.lineWidth = .14
-      ctx.strokeRect(-item.width/2, -item.length/2, item.width, item.length)
-    })
-  }
-  for (const c of crossings) at(c, c.heading, () => {
-    ctx.fillStyle = '#b0b9b7'
-    for (let x = .3; x < c.width-.4; x += .9) ctx.fillRect(x-c.width/2, -c.length/2, .48, c.length)
-  })
-  for (const c of NEIGHBORHOOD.controls) {
-    at(c.line, c.heading, () => {
-      ctx.fillStyle = '#dde1d8'
-      ctx.fillRect(-c.laneWidth/2, -.15, c.laneWidth, .3)
-    })
-    const phase = state.signals.find(signal => signal.id === c.id)?.phase
-    if (phase) {
-      disc(c, 1, '#16221e')
-      disc(c, .73, phase === 'green' ? '#7bf0a4' : phase === 'amber' ? '#ffca78' : '#fa7163')
-    } else at(c, c.heading, () => {
-      ctx.beginPath()
-      const n = c.kind === 'stop' ? 8 : 3
-      for (let i=0; i<n; i++) ctx.lineTo(Math.sin(i*2*Math.PI/n), Math.cos(i*2*Math.PI/n))
-      ctx.closePath()
-      ctx.fillStyle = c.kind === 'stop' ? '#e7584c' : '#fff'
-      ctx.fill()
-      ctx.lineWidth = .2
-      ctx.strokeStyle = c.kind === 'stop' ? '#fff' : '#e7584c'
-      ctx.stroke()
-    })
+    for (const c of NEIGHBORHOOD.controls) {
+      at(c.line, c.heading, () => {
+        ctx.fillStyle = '#dde1d8'
+        ctx.fillRect(-c.laneWidth/2, -.15, c.laneWidth, .3)
+      })
+      const phase = state.signals.find(signal => signal.id === c.id)?.phase
+      if (phase) {
+        disc(c, 1, '#16221e')
+        disc(c, .73, phase === 'green' ? '#7bf0a4' : phase === 'amber' ? '#ffca78' : '#fa7163')
+      } else at(c, c.heading, () => {
+        ctx.beginPath()
+        const n = c.kind === 'stop' ? 8 : 3
+        for (let i=0; i<n; i++) ctx.lineTo(Math.sin(i*2*Math.PI/n), Math.cos(i*2*Math.PI/n))
+        ctx.closePath()
+        ctx.fillStyle = c.kind === 'stop' ? '#e7584c' : '#fff'
+        ctx.fill()
+        ctx.lineWidth = .2
+        ctx.strokeStyle = c.kind === 'stop' ? '#fff' : '#e7584c'
+        ctx.stroke()
+      })
+    }
   }
   line(frames.slice(Math.max(0,index-180),index+1).map(frame => frame.state.player), '#67d6f6', .21)
   at(player, player.heading + controls.yaw, () => {
@@ -210,7 +216,9 @@ function draw(ctx: CanvasRenderingContext2D, frames: Sample[], index: number, pa
       }
     })
   }
-  for (const car of parked) vehicle(car, '#869490')
+  for (const car of state.telAviv ? cityParked : NEIGHBORHOOD.parked) {
+    if (Math.abs(car.x-player.x) < 85 && Math.abs(car.z-player.z) < 85) vehicle(car, '#869490')
+  }
   for (const car of state.vehicles) vehicle(car, '#f6ecd4')
   vehicle(player, '#55cdff')
   for (const walker of state.pedestrians) {

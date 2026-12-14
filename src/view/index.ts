@@ -1,3 +1,4 @@
+import { createTelAviv } from './tel-aviv'
 import * as T from 'three'
 import { createMirrorPass, STREET_DETAIL } from './mirrors'
 import { createLighting } from './lighting'
@@ -23,7 +24,7 @@ function applyPose(model: T.Object3D, pose: Pose, previous: Pose | undefined, bl
   model.rotation.y = -(previous ? previous.heading + angleBetween(previous.heading, pose.heading) * blend : pose.heading)
 }
 
-export function createDrivingView(host: HTMLElement, transmission: Transmission = 'automatic') {
+export function createDrivingView(host: HTMLElement, transmission: Transmission = 'automatic', city = false) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
   renderer.outputColorSpace = T.SRGBColorSpace
   renderer.setClearColor('#abb3bd', 1)
@@ -57,7 +58,8 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
   const airborneRain = createAirborneRain()
   scene.add(airborneRain.streaks)
   const asphaltMaterial = asphalt()
-  const neighborhood = createNeighborhood(scene, asphaltMaterial.road)
+  const telAviv = city ? createTelAviv(scene, asphaltMaterial.road) : undefined
+  const neighborhood = telAviv ?? createNeighborhood(scene, asphaltMaterial.road)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   key.castShadow = true
@@ -70,7 +72,7 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
   scene.add(key.target)
   let shadowKey = ''
   scene.traverse(receiveStreetShadows)
-  for (const parked of NEIGHBORHOOD.parked) {
+  for (const parked of city ? [] : NEIGHBORHOOD.parked) {
     const car = createVehicle(parked.color, parked.id, true)
     applyPose(car.model, parked, undefined, 1)
     car.model.traverse(object => {
@@ -81,6 +83,17 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
 
   const vehicleMeshes = new Map<string, ReturnType<typeof createVehicle>>()
   const pedestrianMeshes = new Map<string, ReturnType<typeof createWalker>>()
+  // Keep a reusable pool per body style, independent of total trip distance.
+  // A model may only change owners once its previous actor is out of range.
+  function reuse<T extends {model:T.Group}>(models:Map<string,T>, id:string, style:string, active:Set<string>) {
+    for (const [key, value] of models) {
+      if (active.has(key) || value.model.userData.style !== style) continue
+      models.delete(key)
+      travel.delete(key)
+      models.set(id,value)
+      return value
+    }
+  }
   const travel = new Map<string, number>()
   const camera = new T.PerspectiveCamera(56, 1, .034, 208)
   const lighting = createLighting(renderer, camera, key)
@@ -183,17 +196,25 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
     fog.color.copy(fogDay).lerp(fogRain, rain).lerp(fogHaze, haze).lerp(fogDusk, dusk).lerp(fogNight, night)
     fog.density = .007 + rain * .0115 + haze * .016 + night * .004
     renderer.setClearColor(fog.color, 1)
+    telAviv?.updateParking(snapshot.player)
     neighborhood.setNight(night)
     neighborhood.updateMarina(seconds)
     headlight.intensity = Math.max(night, dusk * .18) * 1120
     for (const item of vehicleMeshes.values()) item.model.visible = false
     for (const item of pedestrianMeshes.values()) item.model.visible = false
 
+    const active = new Set([...snapshot.vehicles,...snapshot.pedestrians].map(actor => actor.id))
     for (const pose of snapshot.vehicles) {
       if (Math.hypot(pose.x - snapshot.player.x, pose.z - snapshot.player.z) > 215) continue
       let model = vehicleMeshes.get(pose.id)
+      const style = pose.id.replace(/-\d+-\d+$/, '')
+      if (city && !model) {
+        model = reuse(vehicleMeshes, pose.id, style, active)
+        model?.repaint(pose.color)
+      }
       if (!model) {
         model = createVehicle(pose.color, pose.id)
+        model.model.userData.style = style
         vehicleMeshes.set(pose.id, model)
         model.model.traverse(receiveStreetShadows)
         scene.add(model.model)
@@ -202,8 +223,8 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
       applyPose(model.model, pose, previous?.vehicles.find(p => p.id === pose.id), blend)
       const { x, z } = model.model.position
       const axle = Math.cos(model.model.rotation.y) * 1.282
-      const front = roadHeight(x, z - axle)
-      const rear = roadHeight(x, z + axle)
+      const front = city ? 0 : roadHeight(x, z - axle)
+      const rear = city ? 0 : roadHeight(x, z + axle)
       model.model.position.y = (front + rear) / 2
       model.model.rotation.order = 'YXZ'
       model.model.rotation.x = Math.atan2(front - rear, 2.564)
@@ -215,8 +236,13 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
     for (const pose of snapshot.pedestrians) {
       if (Math.hypot(pose.x - snapshot.player.x, pose.z - snapshot.player.z) > 215) continue
       let model = pedestrianMeshes.get(pose.id)
+      const style = pose.color
+      if (city && !model) {
+        model = reuse(pedestrianMeshes, pose.id, style, active)
+      }
       if (!model) {
         model = createWalker(pose.color, pose.id)
+        model.model.userData.style = style
         pedestrianMeshes.set(pose.id, model)
         model.model.traverse(receiveStreetShadows)
         scene.add(model.model)
@@ -225,6 +251,7 @@ export function createDrivingView(host: HTMLElement, transmission: Transmission 
       applyPose(model.model, pose, previous?.pedestrians.find(p => p.id === pose.id), blend)
       const distance = (travel.get(pose.id) ?? 0) + pose.speed * dt
       travel.set(pose.id, distance)
+      if (city) model.model.position.y = -.115
       model.update(distance, pose.speed, pose.state, seconds)
     }
     for (const signal of snapshot.signals) {

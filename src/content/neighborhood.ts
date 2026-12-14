@@ -35,6 +35,7 @@ export interface Obstacle extends Pose {
 }
 
 export interface Spawn extends Omit<Pose, 'id'> {
+  telAviv?: boolean;
   speed?: number;
 }
 

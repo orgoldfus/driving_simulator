@@ -7,7 +7,7 @@ import type { VehicleFactory } from '../sim/vehicle'
 import { createDrivingView } from '../view'
 import { landscapeGate } from '../ui/touch'
 import { icon } from '../ui/icons'
-import { controls, createHud, driveInterface, launcher, panel, type Panel } from '../ui/interface'
+import { roadPreview, destinationOptions, controls, createHud, driveInterface, launcher, panel, type Panel } from '../ui/interface'
 import { strings, type Locale } from '../ui/locale'
 
 import { labels } from '../sim/assessment'
@@ -60,7 +60,7 @@ export class DrivingApp {
   }
   private get he() { return this.locale === 'he' }
   private transmission: SessionSpec['transmission'] = remembered('road-practice-transmission') === 'manual' ? 'manual' : 'automatic'
-  private startPoint: SessionSpec['start']
+  private startPoint: SessionSpec['start'] = 'tel-aviv'
   private destination: string | null = null
   private muted = remembered('road-practice-muted') === 'true'
   private readonly benchmark = new URLSearchParams(window.location.search)
@@ -210,7 +210,7 @@ export class DrivingApp {
         this.closeDialog()
         this.root.innerHTML = driveInterface(this.locale, spec, this.muted, this.touch)
         this.viewHost = this.root.querySelector<HTMLElement>('.view-host')!
-        this.view = createDrivingView(this.viewHost, spec.transmission)
+        this.view = createDrivingView(this.viewHost, spec.transmission, snapshot.telAviv)
         this.hud = createHud(this.root, this.locale, spec)
         if (this.touch) {
           const screen = this.root.querySelector<HTMLElement>('.drive-screen')!
@@ -551,6 +551,11 @@ export class DrivingApp {
 
   private change = (event: Event) => {
     const field = event.target as HTMLInputElement | HTMLSelectElement
+    if (field.name === 'scenario' || field.name === 'startPoint') {
+      const free = field.name === 'scenario' ? field.value === 'free' : this.mode === 'free'
+      const city = field.name === 'startPoint' ? field.value === 'tel-aviv' : this.startPoint === 'tel-aviv'
+      this.root.querySelector('.road-preview')!.innerHTML = roadPreview(this.locale, free && city)
+    }
     if (field.name === 'scenario') {
       this.mode = field.value as Preferences['mode']
       this.root.querySelector<HTMLElement>('.destination-field')!.hidden = this.mode !== 'free'
@@ -567,6 +572,10 @@ export class DrivingApp {
       remember('road-practice-transmission', this.transmission)
       this.root.querySelector<HTMLElement>('.quick-keys')!.innerHTML = controls(this.locale, this.transmission)
     } else if (field.name === 'startPoint') {
+      if ((this.startPoint === 'tel-aviv') !== (field.value === 'tel-aviv')) {
+        this.destination = null
+        this.root.querySelector('#destination')!.innerHTML = destinationOptions(this.locale,null,field.value === 'tel-aviv')
+      }
       this.startPoint = (field.value || undefined) as SessionSpec['start']
     } else if (field.name === 'destination') {
       this.destination = field.value || null

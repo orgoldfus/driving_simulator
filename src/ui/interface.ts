@@ -1,6 +1,8 @@
 import { touchControls, touchHelp } from './touch'
+import { city, cityMatch, places } from '../content/tel-aviv'
 import { DISTRICT_STARTS } from '../content/neighborhood'
 import { createMinimap } from './minimap'
+import cityPreview from '../../docs/verification/tel-aviv.jpg'
 import cockpitPreview from '../../design/drive-preview.jpg'
 import { icon, type IconName } from './icons'
 import { strings, type Locale, type TextKey } from './locale'
@@ -35,12 +37,12 @@ const destinations = {
 } as const
 
 export function destinationName(id: string, locale: Locale) {
-  return destinations[id as keyof typeof destinations]?.[locale] ?? id
+  return places[id as keyof typeof places]?.[locale] ?? destinations[id as keyof typeof destinations]?.[locale] ?? id
 }
 
-export function destinationOptions(locale: Locale, selected: string | null) {
+export function destinationOptions(locale: Locale, selected: string | null, city = false) {
   const t = strings[locale]
-  return `<option value="">${t.noDestination}</option>${Object.keys(destinations).map(id =>
+  return `<option value="">${t.noDestination}</option>${Object.keys(city ? places : destinations).map(id =>
     `<option value="${id}" ${id === selected ? 'selected' : ''}>${destinationName(id, locale)}</option>`).join('')}`
 }
 
@@ -79,6 +81,13 @@ export function controls(locale: Locale, transmission: SessionSpec['transmission
 
 function brand(text: string) {
   return `<span class="brand"><span class="brand-mark">${icon('road')}</span><span>${text}</span></span>`
+}
+
+export function roadPreview(locale: Locale, telAviv: boolean) {
+  const t = strings[locale]
+  const caption = telAviv ? locale === 'he' ? 'כיכר דיזנגוף · תל אביב' : 'Dizengoff Square · Tel Aviv' : t.streets
+  return `<img src="${telAviv ? cityPreview : cockpitPreview}" alt="${telAviv ? caption : t.previewDescription}" fetchpriority="high">
+    <figcaption>${icon('location')}${caption}</figcaption>`
 }
 
 export function launcher(locale: Locale, settings: Preferences, touch = false) {
@@ -123,18 +132,16 @@ export function launcher(locale: Locale, settings: Preferences, touch = false) {
             </fieldset>
           </section>
           <div class="start-console">
-            <figure class="road-preview">
-              <img src="${cockpitPreview}" alt="${t.previewDescription}" fetchpriority="high">
-              <figcaption>${icon('location')}${t.streets}</figcaption>
-            </figure>
+            <figure class="road-preview">${roadPreview(locale, settings.mode === 'free' && settings.start === 'tel-aviv')}</figure>
             <div class="destination-field" ${settings.mode !== 'free' ? 'hidden' : ''}>
               <label for="startPoint">${locale === 'he' ? 'נקודת מוצא' : 'Start from'}</label>
               <select name="startPoint" id="startPoint">
-                <option value="">${locale === 'he' ? 'בחירה אקראית' : 'Random start'}</option>
+                <option value="tel-aviv" ${settings.start === 'tel-aviv' ? 'selected' : ''}>${he ? 'תל אביב · דיזנגוף' : 'Tel Aviv · Dizengoff'}</option>
+                <option value="" ${!settings.start ? 'selected' : ''}>${locale === 'he' ? 'בחירה אקראית' : 'Random start'}</option>
                 ${Object.keys(DISTRICT_STARTS).map(id => `<option value="${id}" ${settings.start === id ? 'selected' : ''}>${destinationName(id,locale)}</option>`).join('')}
               </select>
               <label for="destination">${t.destination} <small>${t.optional}</small></label>
-              <select id="destination" name="destination">${destinationOptions(locale, settings.destination ?? null)}</select>
+              <select id="destination" name="destination">${destinationOptions(locale, settings.destination ?? null, settings.start === 'tel-aviv')}</select>
             </div>
             <div class="destination-field practice-settings" ${settings.mode === 'free' ? 'hidden' : ''}>
               <label for="density">${he ? 'עומס תנועה' : 'Traffic'}</label>
@@ -171,7 +178,7 @@ export function driveInterface(locale: Locale, spec: SessionSpec, muted: boolean
       <header class="drive-toolbar">
         <div class="drive-identity"><span class="brand-mark">${icon('road')}</span><strong>${title}</strong><span class="drive-weather"></span></div>
         <div class="drive-actions">
-          ${!spec.drill ? `<label class="drive-destination"><span class="sr-only">${t.destination}</span>${icon('location')}<select name="destination">${destinationOptions(locale, spec.destination ?? null)}</select></label>` : ''}
+          ${!spec.drill ? `<label class="drive-destination"><span class="sr-only">${t.destination}</span>${icon('location')}<select name="destination">${destinationOptions(locale, spec.destination ?? null, spec.start === 'tel-aviv')}</select></label>` : ''}
           <button class="finish-button" data-action="finish">${locale === 'he' ? 'סיום' : 'Finish'}</button>
           <button class="icon-button sound-button" type="button" data-action="sound" aria-label="${muted ? t.soundOff : t.soundOn}" title="${muted ? t.soundOff : t.soundOn}">${icon(muted ? 'mute' : 'audio')}</button>
           <button class="icon-button" type="button" data-action="controls" aria-label="${t.controls}" title="${t.controls}">${icon(touch ? 'help' : 'keyboard')}</button>
@@ -181,6 +188,7 @@ export function driveInterface(locale: Locale, spec: SessionSpec, muted: boolean
       <aside class="drill-prompt" hidden></aside>
       <aside class="navigation" hidden><span class="maneuver-icon"></span><span><strong></strong><small></small></span></aside>
       <div class="drive-toast" role="status" hidden></div>
+      ${spec.start === 'tel-aviv' ? '<a class="osm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>' : ''}
       <canvas class="minimap" width="480" height="480" role="img" aria-label="${locale === 'he' ? 'מפת כבישים, מיקום וכיוון הנסיעה' : 'Road map, position and heading'}"></canvas>
       <div class="drive-instruments">
         <div class="turn-signals" data-direction="off" data-lit="false" dir="ltr">
@@ -201,7 +209,7 @@ export function driveInterface(locale: Locale, spec: SessionSpec, muted: boolean
 export function createHud(root: HTMLElement, locale: Locale, spec: SessionSpec) {
   const t = strings[locale]
   const find = (selector: string) => root.querySelector<HTMLElement>(selector)!
-  const drawMap = createMinimap(root.querySelector<HTMLCanvasElement>('.minimap')!)
+  const drawMap = createMinimap(root.querySelector<HTMLCanvasElement>('.minimap')!, spec.start === 'tel-aviv')
   const speed = find('.speed-value')
   const gear = find('.gear-indicator')
   const gearButtons = root.querySelectorAll<HTMLElement>('.gears button')
@@ -215,6 +223,7 @@ export function createHud(root: HTMLElement, locale: Locale, spec: SessionSpec) 
   const maneuver = find('.maneuver-icon')
   const instruction = find('.navigation strong')
   const distance = find('.navigation small')
+  const street = find('.drive-identity strong')
   const toast = find('.drive-toast')
   const put = (element: HTMLElement, value: string) => {
     if (element.textContent !== value) element.textContent = value
@@ -226,6 +235,11 @@ export function createHud(root: HTMLElement, locale: Locale, spec: SessionSpec) 
     update(snapshot: WorldSnapshot) {
       drawMap(snapshot)
       const player = snapshot.player
+      if (snapshot.telAviv) {
+        const road = city.roads[Number(cityMatch(player).road.id.slice(3))]
+        const name = locale === 'he' ? road.name : road.en || road.name
+        put(street, [locale === 'he' ? 'תל אביב' : 'Tel Aviv', name].filter(Boolean).join(' · '))
+      }
       put(speed, String(Math.round(player.speed * 3.6)))
       const selectedGear = player.gear < 0 ? 'R' : player.gear === 0 ? 'N' : spec.transmission === 'automatic' ? 'D' : String(player.gear)
       if (gear.textContent !== selectedGear) {

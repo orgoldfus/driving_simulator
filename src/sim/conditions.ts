@@ -24,7 +24,7 @@ export function createConditionTimeline(spec: SessionSpec): (tick: number) => Re
   const random = randomStream(spec.seed ^ 0x42dec3a5);
   const [first, second]: ConditionPhase[] = random() < .5 ? ['rain', 'haze'] : ['haze', 'rain'];
   const cycle = [profiles.clear, profiles[first], profiles.clear, profiles[second], profiles.sunset, profiles.night];
-  const start = Math.floor(random() * cycle.length);
+  const start = spec.start === 'tel-aviv' ? 0 : Math.floor(random() * cycle.length);
   return tick => {
     const elapsed = tick % phaseTicks;
     const stage = (start + Math.floor(tick / phaseTicks)) % cycle.length;

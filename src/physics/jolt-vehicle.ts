@@ -75,9 +75,9 @@ export class JoltLearnerVehicle implements LearnerVehicle {
     this.rotation = new J.Quat()
     const halfGrade = Math.atan(grade) / 2
     this.rotation.Set(Math.sin(halfGrade), 0, 0, Math.cos(halfGrade))
-    const groundRadius = grade === 0 ? CITY_RADIUS + Math.max(Math.abs(spawn.x), Math.abs(spawn.z)) + 5 : 320
+    const groundRadius = spawn.telAviv ? 2500 : grade === 0 ? CITY_RADIUS + Math.max(Math.abs(spawn.x), Math.abs(spawn.z)) + 5 : 320
     this.ground = this.createBox(groundRadius, .5, groundRadius, spawn.x, -.5, spawn.z, false)
-    if (grade === 0) this.createRoadBodies()
+    if (grade === 0 && !spawn.telAviv) this.createRoadBodies()
 
     // Jolt forward is local +Z. The map heading points north at zero.
     const yaw = Math.PI - spawn.heading

@@ -286,3 +286,7 @@ dialog .icon-button:hover { background: var(--hover); }
 @media (max-width: 480px) {
   .full-controls { grid-template-columns: 1fr; }
 }
+.osm-credit {
+  position:absolute; inset-inline-end:1rem; bottom:.35rem; z-index:4;
+  color:white; background:#111b; padding:2px 5px; font-size:11px; pointer-events:auto;
+}

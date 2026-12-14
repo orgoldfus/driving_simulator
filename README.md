@@ -1,8 +1,39 @@
 # Road Practice · תרגול נהיגה
 
-Drive a compact car through a fictional Israeli neighborhood with 11.3 kilometres of connected streets. Regular drive opens with a choice of eighteen destinations, including the University Campus, Olive Orchard, Tower Square, Lagoon Park and Stone Village. You can also explore without directions. Nine repeatable exercises and a mixed rotation let you practice individual decisions between driving lessons.
+Regular drive starts on Dizengoff Street in central Tel Aviv. Explore a 1.90 × 2.28 km area or follow directions to Dizengoff Square, Meir Park, Rabin Square, Habima, Gordon Beach or Dizengoff Center. The other starting points and all nine practice exercises use the original fictional district.
 
-![Driver approaching the crossing outside the Old Quarter market](docs/verification/old-quarter.jpg)
+![Approaching Dizengoff Square in the simulator](docs/verification/tel-aviv.jpg)
+
+## Tel Aviv map
+
+See the [street references and cockpit previews](docs/tel-aviv-references.md) for photo coverage, traffic behavior and limitations.
+
+The local [map database](src/content/tel-aviv.json) is derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). It needs no runtime map service. East is positive X and south is positive Z, in metres from 32.0795° N, 34.774° E. The playable rectangle covers 4.33 km² including shoreline. Features crossing the boundary extend beyond the barriers for scenery.
+
+The importer reads street centerlines, directions, lane counts, widths, speed tags, crossings, signals, paths, building outlines, business names and green spaces. Missing dimensions and limits use estimates by road class and building size. Facades, balconies, parking, curb paint, sign placement, signal timing, landscaping and ambient traffic are simulated. Terrain is flat. The model omits some service roads, construction changes, turn restrictions and multipolygon details. Use it for simulation only. The city checks speed, one-way travel, red lights and contacts. The detailed exercise assessments are specific to the practice district.
+
+To refresh the data, use Python 3 with Shapely 2 and four OpenStreetMap XML extracts. The following bounding boxes give the input order for the [importer](tools/import-tel-aviv.py). Regenerating against newer data may change the street graph. Check the six routes and starting lane after an update.
+
+```sh
+python3 tools/import-tel-aviv.py northeast.osm southwest.osm northwest.osm southeast.osm
+python3 tools/street-fronts.py
+python3 tools/check-city-clearance.py --write
+python3 tools/check-city-clearance.py
+node tools/street-survey.mjs
+```
+
+| File | West, south, east, north |
+| --- | --- |
+| northeast.osm | 34.774,32.079,34.786,32.09 |
+| southwest.osm | 34.762,32.069,34.774,32.079 |
+| northwest.osm | 34.762,32.079,34.774,32.09 |
+| southeast.osm | 34.774,32.069,34.786,32.079 |
+
+### Checking city geometry
+
+After changing Tel Aviv geometry, run `python3 tools/check-city-clearance.py` from the project root with Shapely 2 and the npm dependencies installed. The check runs the Three.js placement code in Node with canvas painting stubbed. It checks rotated fixture footprints, low static meshes, building outlines, parking, walking paths and ambient vehicle routes against the street network. It treats curbside parking separately from travel lanes. It excludes paint, curbs, the map boundary and overhead details.
+
+Use `--write` to regenerate the offline corrections, then rerun without flags to verify them. The generator gives traffic controls priority, relocates props as units where possible and omits obstructing decorations. A null crossing entry disables the pedestrian queue when there is no clear approach on both sides. Road markings are independent. This is a static geometry check. Use `node tools/preview-tel-aviv.mjs` and `node tools/check-tel-aviv.mjs` for Chrome spot checks.
 
 ## Run locally
 
